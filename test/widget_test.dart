@@ -130,6 +130,49 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('selects and restores the system font', (
+    WidgetTester tester,
+  ) async {
+    tester.view.physicalSize = const Size(1024, 768);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(const DanceMusicApp());
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('font-family-selector')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Monospace'));
+    await tester.pumpAndSettle();
+
+    var preferences = await SharedPreferences.getInstance();
+    expect(preferences.getString('appFontChoice'), 'monospace');
+    expect(
+      Theme.of(tester.element(find.byType(MusicDashboard)))
+          .textTheme
+          .bodyMedium!
+          .fontFamily,
+      'monospace',
+    );
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+    await tester.pumpWidget(const DanceMusicApp());
+    await tester.pumpAndSettle();
+
+    preferences = await SharedPreferences.getInstance();
+    expect(preferences.getString('appFontChoice'), 'monospace');
+    expect(
+      Theme.of(tester.element(find.byType(MusicDashboard)))
+          .textTheme
+          .bodyMedium!
+          .fontFamily,
+      'monospace',
+    );
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('tempo mode changes the playback rate and resets to normal', (
     WidgetTester tester,
   ) async {

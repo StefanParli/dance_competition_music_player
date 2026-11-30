@@ -17,6 +17,17 @@ enum DashboardDensity { normal, compact }
 
 enum CompetitionTimerStatus { ready, running, paused, fadingOut, finished }
 
+enum AppFontChoice {
+  sansSerif('Sans Serif', 'sans-serif'),
+  serif('Serif', 'serif'),
+  monospace('Monospace', 'monospace');
+
+  const AppFontChoice(this.label, this.fontFamily);
+
+  final String label;
+  final String fontFamily;
+}
+
 const _maximumPlayerVolumePercent = 70;
 const _maximumVolumeBoostPercent = 30;
 const _maximumTimerVolumePercent = 100;
@@ -36,8 +47,47 @@ void main() {
   runApp(const DanceMusicApp());
 }
 
-class DanceMusicApp extends StatelessWidget {
+class DanceMusicApp extends StatefulWidget {
   const DanceMusicApp({super.key});
+
+  @override
+  State<DanceMusicApp> createState() => _DanceMusicAppState();
+}
+
+class _DanceMusicAppState extends State<DanceMusicApp> {
+  static const _fontChoiceKey = 'appFontChoice';
+
+  AppFontChoice _fontChoice = AppFontChoice.sansSerif;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_restoreFontChoice());
+  }
+
+  Future<void> _restoreFontChoice() async {
+    final preferences = await SharedPreferences.getInstance();
+    final savedChoice = preferences.getString(_fontChoiceKey);
+    final fontChoice = AppFontChoice.values.firstWhere(
+      (choice) => choice.name == savedChoice,
+      orElse: () => AppFontChoice.sansSerif,
+    );
+    if (!mounted || fontChoice == _fontChoice) {
+      return;
+    }
+
+    setState(() {
+      _fontChoice = fontChoice;
+    });
+  }
+
+  Future<bool> _saveFontChoice(AppFontChoice fontChoice) async {
+    setState(() {
+      _fontChoice = fontChoice;
+    });
+    final preferences = await SharedPreferences.getInstance();
+    return preferences.setString(_fontChoiceKey, fontChoice.name);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -45,6 +95,7 @@ class DanceMusicApp extends StatelessWidget {
       title: 'Dance Competition Music Player',
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
+        fontFamily: _fontChoice.fontFamily,
         colorScheme: ColorScheme.fromSeed(
           seedColor: const Color(0xFF176B61),
           surface: const Color(0xFFF7F8FA),
@@ -52,13 +103,23 @@ class DanceMusicApp extends StatelessWidget {
         useMaterial3: true,
         scaffoldBackgroundColor: const Color(0xFFF7F8FA),
       ),
-      home: const MusicDashboard(),
+      home: MusicDashboard(
+        fontChoice: _fontChoice,
+        onFontChoiceChanged: _saveFontChoice,
+      ),
     );
   }
 }
 
 class MusicDashboard extends StatefulWidget {
-  const MusicDashboard({super.key});
+  const MusicDashboard({
+    required this.fontChoice,
+    required this.onFontChoiceChanged,
+    super.key,
+  });
+
+  final AppFontChoice fontChoice;
+  final Future<bool> Function(AppFontChoice fontChoice) onFontChoiceChanged;
 
   @override
   State<MusicDashboard> createState() => _MusicDashboardState();
@@ -1049,14 +1110,19 @@ class _MusicDashboardState extends State<MusicDashboard> {
       label: const Text('Musikliste'),
     );
 
-    if (showPlaylistButton && MediaQuery.sizeOf(context).width < 420) {
+    if (showPlaylistButton && MediaQuery.sizeOf(context).width < 520) {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Align(alignment: Alignment.centerLeft, child: playlistButton),
           Align(
             alignment: Alignment.centerRight,
-            child: _buildDensitySelector(),
+            child: Wrap(
+              alignment: WrapAlignment.end,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 4,
+              children: [_buildFontSelector(), _buildDensitySelector()],
+            ),
           ),
         ],
       );
@@ -1066,6 +1132,8 @@ class _MusicDashboardState extends State<MusicDashboard> {
       children: [
         if (showPlaylistButton) ...[playlistButton, const SizedBox(width: 8)],
         const Spacer(),
+        _buildFontSelector(),
+        const SizedBox(width: 8),
         _buildDensitySelector(),
       ],
     );
@@ -1106,6 +1174,43 @@ class _MusicDashboardState extends State<MusicDashboard> {
         });
       },
     );
+  }
+
+  Widget _buildFontSelector() {
+    return PopupMenuButton<AppFontChoice>(
+      key: const ValueKey('font-family-selector'),
+      tooltip: 'Schriftart auswählen',
+      initialValue: widget.fontChoice,
+      onSelected: (fontChoice) => unawaited(_selectFontChoice(fontChoice)),
+      itemBuilder: (context) => [
+        for (final fontChoice in AppFontChoice.values)
+          PopupMenuItem(
+            value: fontChoice,
+            child: Row(
+              children: [
+                SizedBox(
+                  width: 24,
+                  child: widget.fontChoice == fontChoice
+                      ? const Icon(Icons.check_rounded)
+                      : null,
+                ),
+                Text(
+                  fontChoice.label,
+                  style: TextStyle(fontFamily: fontChoice.fontFamily),
+                ),
+              ],
+            ),
+          ),
+      ],
+      icon: const Icon(Icons.text_fields_rounded),
+    );
+  }
+
+  Future<void> _selectFontChoice(AppFontChoice fontChoice) async {
+    final saved = await widget.onFontChoiceChanged(fontChoice);
+    if (!saved && mounted) {
+      _showPlayerMessage('Die Schriftart konnte nicht gespeichert werden.');
+    }
   }
 
   Widget _buildViewModeSelector() {
