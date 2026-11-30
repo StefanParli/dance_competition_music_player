@@ -31,6 +31,32 @@ CachyOS/Arch installierst du sie mit:
 sudo pacman -S --needed gstreamer gst-libav gst-plugins-base gst-plugins-good
 ```
 
+## Releases installieren
+
+Veröffentlichte Builds findest du unter
+[GitHub Releases](https://github.com/StefanParli/dance_competition_music_player/releases/latest).
+
+- **Linux x64:** Das `.tar.gz`-Archiv entpacken und
+  `dance_competition_music_player/dance_competition_music_player` starten.
+  GTK 3 und GStreamer müssen auf dem System installiert sein.
+- **Android:** Lade die APK passend zur Gerätearchitektur herunter. Für die
+  meisten aktuellen Geräte ist `android-arm64-v8a` die richtige Variante;
+  ältere 32-Bit-Geräte benötigen `android-armeabi-v7a`.
+
+Die APKs sind derzeit mit dem Android-Debug-Schlüssel signiert. Sie lassen sich
+installieren, aber eine neue Release-Version kann nicht als Update über eine
+zuvor installierte CI-Version installiert werden; dafür wäre ein dauerhafter
+Release-Schlüssel nötig.
+
+### Ein Release erstellen
+
+Erstelle in GitHub unter **Releases** ein Release mit einem Tag im Format
+`vX.Y.Z` (zum Beispiel `v1.2.3`) und veröffentliche es. Dadurch startet die
+GitHub-Actions-Pipeline. Sie führt Analyse und Tests aus und erstellt danach
+das Linux-Bundle sowie Android-APKs für `armeabi-v7a`, `arm64-v8a` und `x86_64`.
+Nach erfolgreichem Build werden die Dateien automatisch an das Release
+angehängt.
+
 ## Lerninhalte
 
 - `StatelessWidget`, `StatefulWidget` und `setState`

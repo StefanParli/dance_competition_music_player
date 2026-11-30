@@ -1,0 +1,163 @@
+name: Build and publish release
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Test and analyze
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.release-version.outputs.version }}
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: 3.50.1
+          channel: stable
+          cache: true
+
+      - name: Validate release tag
+        id: release-version
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          if [[ ! "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Release tags must use the format vX.Y.Z (got: $RELEASE_TAG)." >&2
+            exit 1
+          fi
+          echo "version=${RELEASE_TAG#v}" >> "$GITHUB_OUTPUT"
+
+      - name: Get dependencies
+        run: flutter pub get
+
+      - name: Analyze
+        run: flutter analyze
+
+      - name: Run tests
+        run: flutter test
+
+  build-linux:
+    name: Build Linux x64
+    needs: test
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Install Linux build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes \
+            clang \
+            cmake \
+            libgstreamer1.0-dev \
+            libgstreamer-plugins-base1.0-dev \
+            libgtk-3-dev \
+            liblzma-dev \
+            ninja-build \
+            pkg-config
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: 3.50.1
+          channel: stable
+          cache: true
+
+      - name: Get dependencies
+        run: flutter pub get
+
+      - name: Build release bundle
+        env:
+          RELEASE_VERSION: ${{ needs.test.outputs.version }}
+        run: |
+          flutter build linux \
+            --release \
+            --build-name="$RELEASE_VERSION" \
+            --build-number="$GITHUB_RUN_NUMBER"
+          mkdir -p dist/dance_competition_music_player
+          cp -a build/linux/x64/release/bundle/. dist/dance_competition_music_player/
+          tar -czf \
+            "dist/dance_competition_music_player-v${RELEASE_VERSION}-linux-x64.tar.gz" \
+            -C dist dance_competition_music_player
+
+      - name: Upload Linux bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-x64
+          path: dist/*.tar.gz
+          if-no-files-found: error
+
+  build-android:
+    name: Build Android APKs
+    needs: test
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: 3.50.1
+          channel: stable
+          cache: true
+
+      - name: Get dependencies
+        run: flutter pub get
+
+      - name: Build split APKs
+        env:
+          RELEASE_VERSION: ${{ needs.test.outputs.version }}
+        run: |
+          flutter build apk \
+            --release \
+            --split-per-abi \
+            --build-name="$RELEASE_VERSION" \
+            --build-number="$GITHUB_RUN_NUMBER"
+          mkdir -p dist
+          for abi in armeabi-v7a arm64-v8a x86_64; do
+            cp \
+              "build/app/outputs/flutter-apk/app-${abi}-release.apk" \
+              "dist/dance_competition_music_player-v${RELEASE_VERSION}-android-${abi}.apk"
+          done
+
+      - name: Upload Android APKs
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-apks
+          path: dist/*.apk
+          if-no-files-found: error
+
+  publish:
+    name: Attach assets to GitHub release
+    needs: [build-linux, build-android]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Download build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Upload assets to release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: gh release upload "$RELEASE_TAG" dist/* --clobber
