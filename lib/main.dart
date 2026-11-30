@@ -72,6 +72,7 @@ class _MusicDashboardState extends State<MusicDashboard> {
 
   final _scaffoldKey = GlobalKey<ScaffoldState>();
   final _library = MusicLibraryService();
+  final _playlistSearchController = TextEditingController();
 
   AudioPlayer? _audioPlayer;
   StreamSubscription<PlayerState>? _playerStateSubscription;
@@ -155,6 +156,7 @@ class _MusicDashboardState extends State<MusicDashboard> {
       }
 
       await _saveLastMusicFolder(selection, includeSubfolders);
+      _playlistSearchController.clear();
       setState(() {
         _musicFolder = folder;
         _lastFolderSelection = selection;
@@ -665,6 +667,7 @@ class _MusicDashboardState extends State<MusicDashboard> {
   void dispose() {
     _competitionTimer?.cancel();
     _fadeOutTimer?.cancel();
+    _playlistSearchController.dispose();
     unawaited(_disposeAudioPlayer());
     super.dispose();
   }
@@ -1210,6 +1213,8 @@ class _MusicDashboardState extends State<MusicDashboard> {
       isPinned: _isSidebarPinned,
       showPinControl: showPinControl,
       onSidebarPinChanged: _setSidebarPinned,
+      searchController: _playlistSearchController,
+      onSearchChanged: (_) => setState(() {}),
       onChooseFolder: _chooseMusicFolder,
       onTrackSelected: _selectTrackFromPlaylist,
       onTrackLongPressed: _showTrackDetails,
@@ -1313,6 +1318,8 @@ class PlaylistPanel extends StatelessWidget {
     this.showPinControl = false,
     this.onSidebarPinChanged,
     this.dense = false,
+    required this.searchController,
+    required this.onSearchChanged,
     super.key,
   });
 
@@ -1327,6 +1334,8 @@ class PlaylistPanel extends StatelessWidget {
   final bool isPinned;
   final bool showPinControl;
   final ValueChanged<bool>? onSidebarPinChanged;
+  final TextEditingController searchController;
+  final ValueChanged<String> onSearchChanged;
 
   @override
   Widget build(BuildContext context) {
@@ -1421,6 +1430,35 @@ class PlaylistPanel extends StatelessWidget {
               ),
             ),
           ),
+          if (folder != null) ...[
+            SizedBox(height: dense ? 8 : 12),
+            TextField(
+              key: const ValueKey('playlist-search-field'),
+              controller: searchController,
+              enabled: !isScanning,
+              onChanged: onSearchChanged,
+              textInputAction: TextInputAction.search,
+              decoration: InputDecoration(
+                hintText: 'Titel oder Ordner suchen',
+                prefixIcon: const Icon(Icons.search_rounded),
+                suffixIcon: searchController.text.isEmpty
+                    ? null
+                    : IconButton(
+                        key: const ValueKey('clear-playlist-search-button'),
+                        tooltip: 'Suche löschen',
+                        onPressed: () {
+                          searchController.clear();
+                          onSearchChanged('');
+                        },
+                        icon: const Icon(Icons.clear_rounded),
+                      ),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                isDense: dense,
+              ),
+            ),
+          ],
           SizedBox(height: dense ? 8 : 12),
           if (compact)
             SizedBox(
@@ -1463,6 +1501,58 @@ class PlaylistPanel extends StatelessWidget {
       );
     }
 
+    final searchQuery = searchController.text.trim().toLowerCase();
+    if (searchQuery.isNotEmpty) {
+      final matches = folder!.tracksInDisplayOrder.where((track) {
+        return track.fileName.toLowerCase().contains(searchQuery) ||
+            track.relativePath.toLowerCase().contains(searchQuery) ||
+            folder!.name.toLowerCase().contains(searchQuery);
+      }).toList();
+      if (matches.isEmpty) {
+        return Center(
+          child: Text(
+            'Keine passenden Titel gefunden.',
+            textAlign: TextAlign.center,
+            style: theme.textTheme.bodyMedium?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+        );
+      }
+
+      return ListView(
+        padding: EdgeInsets.zero,
+        children: [
+          for (final track in matches)
+            ListTile(
+              key: ValueKey('playlist-search-result-${track.id}'),
+              dense: dense,
+              selected: track.id == selectedTrack?.id,
+              leading: Icon(
+                track.id == selectedTrack?.id
+                    ? Icons.equalizer_rounded
+                    : Icons.music_note_rounded,
+                color: track.id == selectedTrack?.id
+                    ? theme.colorScheme.primary
+                    : theme.colorScheme.onSurfaceVariant,
+              ),
+              title: Text(
+                track.fileName,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+              subtitle: Text(
+                _folderPathForTrack(track),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+              onTap: () => onTrackSelected(track),
+              onLongPress: () => onTrackLongPressed(track),
+            ),
+        ],
+      );
+    }
+
     return ListView(
       padding: EdgeInsets.zero,
       children: [
@@ -1476,6 +1566,13 @@ class PlaylistPanel extends StatelessWidget {
         ),
       ],
     );
+  }
+
+  String _folderPathForTrack(MusicTrack track) {
+    final separatorIndex = track.relativePath.lastIndexOf('/');
+    return separatorIndex < 0
+        ? folder!.name
+        : track.relativePath.substring(0, separatorIndex);
   }
 }
 

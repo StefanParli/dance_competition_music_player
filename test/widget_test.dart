@@ -454,6 +454,8 @@ void main() {
   testWidgets('shows subfolders before tracks in each folder', (
     WidgetTester tester,
   ) async {
+    final searchController = TextEditingController();
+    addTearDown(searchController.dispose);
     final folder = MusicFolder(
       name: 'Musik',
       relativePath: '',
@@ -476,6 +478,8 @@ void main() {
             selectedTrack: null,
             isScanning: false,
             compact: true,
+            searchController: searchController,
+            onSearchChanged: (_) {},
             onChooseFolder: () {},
             onTrackSelected: (_) {},
             onTrackLongPressed: (_) {},
@@ -488,5 +492,83 @@ void main() {
     final folderPosition = tester.getTopLeft(find.text('Unterordner')).dy;
     final trackPosition = tester.getTopLeft(find.text('z-song.mp3')).dy;
     expect(folderPosition, lessThan(trackPosition));
+  });
+
+  testWidgets('searches track names and folder paths', (
+    WidgetTester tester,
+  ) async {
+    final searchController = TextEditingController();
+    addTearDown(searchController.dispose);
+    final folder = MusicFolder(
+      name: 'Musik',
+      relativePath: '',
+      tracks: [MusicTrack.local(File('/tmp/root-song.mp3'), 'root-song.mp3')],
+      subfolders: [
+        MusicFolder(
+          name: 'Unterordner',
+          relativePath: 'Unterordner',
+          tracks: [
+            MusicTrack.local(
+              File('/tmp/Unterordner/dance-song.mp3'),
+              'Unterordner/dance-song.mp3',
+            ),
+          ],
+          subfolders: [],
+        ),
+      ],
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: StatefulBuilder(
+            builder: (context, setState) => PlaylistPanel(
+              folder: folder,
+              selectedTrack: null,
+              isScanning: false,
+              compact: true,
+              searchController: searchController,
+              onSearchChanged: (_) => setState(() {}),
+              onChooseFolder: () {},
+              onTrackSelected: (_) {},
+              onTrackLongPressed: (_) {},
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+      find.byKey(const ValueKey('playlist-search-field')),
+      'dance-song',
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('dance-song.mp3'), findsOneWidget);
+    expect(find.text('root-song.mp3'), findsNothing);
+
+    await tester.enterText(
+      find.byKey(const ValueKey('playlist-search-field')),
+      'unterordner',
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('dance-song.mp3'), findsOneWidget);
+    expect(find.text('Unterordner'), findsOneWidget);
+
+    await tester.tap(
+      find.byKey(const ValueKey('clear-playlist-search-button')),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('root-song.mp3'), findsOneWidget);
+
+    await tester.enterText(
+      find.byKey(const ValueKey('playlist-search-field')),
+      'no matching track',
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Keine passenden Titel gefunden.'), findsOneWidget);
   });
 }

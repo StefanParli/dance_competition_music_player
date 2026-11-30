@@ -109,6 +109,11 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
+          cache: gradle
+          cache-dependency-path: |
+            android/*.gradle.kts
+            android/app/*.gradle.kts
+            android/gradle/wrapper/gradle-wrapper.properties
 
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
@@ -123,12 +128,41 @@ jobs:
       - name: Build split APKs
         env:
           RELEASE_VERSION: ${{ needs.test.outputs.version }}
+        shell: bash
         run: |
-          flutter build apk \
-            --release \
-            --split-per-abi \
-            --build-name="$RELEASE_VERSION" \
-            --build-number="$GITHUB_RUN_NUMBER"
+          set -o pipefail
+          build_args=(
+            apk
+            --release
+            --split-per-abi
+            "--build-name=$RELEASE_VERSION"
+            "--build-number=$GITHUB_RUN_NUMBER"
+          )
+          for attempt in 1 2 3; do
+            log_file="$(mktemp)"
+            if flutter build "${build_args[@]}" 2>&1 | tee "$log_file"; then
+              rm "$log_file"
+              break
+            else
+              build_status=$?
+            fi
+
+            if ! grep -Eiq 'status code 429|Too Many Requests' "$log_file"; then
+              rm "$log_file"
+              exit "$build_status"
+            fi
+            rm "$log_file"
+
+            if [[ "$attempt" -eq 3 ]]; then
+              echo "Maven Central kept returning HTTP 429 after 3 build attempts." >&2
+              exit "$build_status"
+            fi
+
+            delay=$((attempt * 20))
+            echo "Maven Central rate-limited the build; retrying in ${delay}s." >&2
+            sleep "$delay"
+          done
+
           mkdir -p dist
           for abi in armeabi-v7a arm64-v8a x86_64; do
             cp \

@@ -1,0 +1,157 @@
+name: Build and test
+
+on:
+  push:
+    branches:
+      - '**'
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Test and analyze
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: 3.50.1
+          channel: stable
+          cache: true
+
+      - name: Get dependencies
+        run: flutter pub get
+
+      - name: Analyze
+        run: flutter analyze
+
+      - name: Run tests
+        run: flutter test
+
+  build-linux:
+    name: Build Linux x64
+    needs: test
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Install Linux build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes \
+            clang \
+            cmake \
+            libgstreamer1.0-dev \
+            libgstreamer-plugins-base1.0-dev \
+            libgtk-3-dev \
+            liblzma-dev \
+            ninja-build \
+            pkg-config
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: 3.50.1
+          channel: stable
+          cache: true
+
+      - name: Get dependencies
+        run: flutter pub get
+
+      - name: Build Linux bundle
+        run: |
+          flutter build linux --release
+          mkdir -p dist/dance_competition_music_player
+          cp -a build/linux/x64/release/bundle/. dist/dance_competition_music_player/
+          tar -czf \
+            "dist/dance_competition_music_player-${GITHUB_SHA::7}-linux-x64.tar.gz" \
+            -C dist dance_competition_music_player
+
+      - name: Upload Linux bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-x64-${{ github.sha }}
+          path: dist/*.tar.gz
+          if-no-files-found: error
+
+  build-android:
+    name: Build Android APKs
+    needs: test
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+          cache: gradle
+          cache-dependency-path: |
+            android/*.gradle.kts
+            android/app/*.gradle.kts
+            android/gradle/wrapper/gradle-wrapper.properties
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: 3.50.1
+          channel: stable
+          cache: true
+
+      - name: Get dependencies
+        run: flutter pub get
+
+      - name: Build split APKs
+        shell: bash
+        run: |
+          set -o pipefail
+          build_args=(
+            apk
+            --release
+            --split-per-abi
+          )
+          for attempt in 1 2 3; do
+            log_file="$(mktemp)"
+            if flutter build "${build_args[@]}" 2>&1 | tee "$log_file"; then
+              rm "$log_file"
+              break
+            else
+              build_status=$?
+            fi
+
+            if ! grep -Eiq 'status code 429|Too Many Requests' "$log_file"; then
+              rm "$log_file"
+              exit "$build_status"
+            fi
+            rm "$log_file"
+
+            if [[ "$attempt" -eq 3 ]]; then
+              echo "Maven Central kept returning HTTP 429 after 3 build attempts." >&2
+              exit "$build_status"
+            fi
+
+            delay=$((attempt * 20))
+            echo "Maven Central rate-limited the build; retrying in ${delay}s." >&2
+            sleep "$delay"
+          done
+
+          mkdir -p dist
+          for abi in armeabi-v7a arm64-v8a x86_64; do
+            cp \
+              "build/app/outputs/flutter-apk/app-${abi}-release.apk" \
+              "dist/dance_competition_music_player-${GITHUB_SHA::7}-android-${abi}.apk"
+          done
+
+      - name: Upload Android APKs
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-apks-${{ github.sha }}
+          path: dist/*.apk
+          if-no-files-found: error
