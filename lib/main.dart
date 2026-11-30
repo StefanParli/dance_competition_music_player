@@ -15,7 +15,14 @@ enum DashboardViewMode { player, competition, speed }
 
 enum DashboardDensity { normal, compact }
 
-enum CompetitionTimerStatus { ready, running, paused, fadingOut, finished }
+enum CompetitionTimerStatus {
+  ready,
+  running,
+  paused,
+  holdingPeak,
+  fadingOut,
+  finished,
+}
 
 enum AppFontChoice {
   sansSerif('Sans Serif', 'sans-serif'),
@@ -31,6 +38,7 @@ enum AppFontChoice {
 const _maximumPlayerVolumePercent = 70;
 const _maximumVolumeBoostPercent = 30;
 const _maximumTimerVolumePercent = 100;
+const _peakVolumeHoldDuration = Duration(milliseconds: 500);
 const _minimumPlaybackRate = 0.5;
 const _maximumPlaybackRate = 2.0;
 
@@ -171,6 +179,7 @@ class _MusicDashboardState extends State<MusicDashboard> {
   double _playbackRate = 1;
   double _fadeOutVolume = 1;
   Timer? _competitionTimer;
+  Timer? _peakHoldTimer;
   Timer? _fadeOutTimer;
   Duration _position = Duration.zero;
   Duration? _duration;
@@ -558,6 +567,7 @@ class _MusicDashboardState extends State<MusicDashboard> {
   Future<void> _stopPlayback({bool resetCompetitionTimer = true}) async {
     ++_playbackRequestId;
     _competitionTimer?.cancel();
+    _peakHoldTimer?.cancel();
     _fadeOutTimer?.cancel();
     if (mounted) {
       setState(() {
@@ -727,6 +737,7 @@ class _MusicDashboardState extends State<MusicDashboard> {
   @override
   void dispose() {
     _competitionTimer?.cancel();
+    _peakHoldTimer?.cancel();
     _fadeOutTimer?.cancel();
     _playlistSearchController.dispose();
     unawaited(_disposeAudioPlayer());
@@ -762,13 +773,19 @@ class _MusicDashboardState extends State<MusicDashboard> {
 
   double get _normalPlaybackVolume => _playerVolumePercent / 100;
 
+  bool get _isCompetitionTimerActive =>
+      _competitionTimerStatus == CompetitionTimerStatus.running ||
+      _competitionTimerStatus == CompetitionTimerStatus.holdingPeak ||
+      _competitionTimerStatus == CompetitionTimerStatus.fadingOut;
+
   int get _competitionPlaybackVolumePercent =>
       (_playerVolumePercent + _volumeBoostPercent)
           .clamp(0, _maximumTimerVolumePercent)
           .toInt();
 
   double get _currentPlaybackVolume => switch (_competitionTimerStatus) {
-    CompetitionTimerStatus.running => _competitionPlaybackVolumePercent / 100,
+    CompetitionTimerStatus.running || CompetitionTimerStatus.holdingPeak =>
+      _competitionPlaybackVolumePercent / 100,
     CompetitionTimerStatus.fadingOut =>
       (_competitionPlaybackVolumePercent / 100) * _fadeOutVolume,
     _ => _normalPlaybackVolume,
@@ -790,8 +807,7 @@ class _MusicDashboardState extends State<MusicDashboard> {
   }
 
   void _setCompetitionDurationChoice(_CompetitionDurationChoice choice) {
-    if (_competitionTimerStatus == CompetitionTimerStatus.running ||
-        _competitionTimerStatus == CompetitionTimerStatus.fadingOut) {
+    if (_isCompetitionTimerActive) {
       return;
     }
 
@@ -826,8 +842,7 @@ class _MusicDashboardState extends State<MusicDashboard> {
   }
 
   void _setCustomDuration(String value) {
-    if (_competitionTimerStatus == CompetitionTimerStatus.running ||
-        _competitionTimerStatus == CompetitionTimerStatus.fadingOut) {
+    if (_isCompetitionTimerActive) {
       return;
     }
 
@@ -847,8 +862,7 @@ class _MusicDashboardState extends State<MusicDashboard> {
   }
 
   void _setFadeOutDuration(int seconds) {
-    if (_competitionTimerStatus == CompetitionTimerStatus.running ||
-        _competitionTimerStatus == CompetitionTimerStatus.fadingOut) {
+    if (_isCompetitionTimerActive) {
       return;
     }
     setState(() {
@@ -861,8 +875,7 @@ class _MusicDashboardState extends State<MusicDashboard> {
     setState(() {
       _volumeBoostPercent = limitedPercent;
     });
-    if (_competitionTimerStatus != CompetitionTimerStatus.running &&
-        _competitionTimerStatus != CompetitionTimerStatus.fadingOut) {
+    if (!_isCompetitionTimerActive) {
       unawaited(_applyPlaybackVolume(_normalPlaybackVolume));
     }
   }
@@ -874,17 +887,13 @@ class _MusicDashboardState extends State<MusicDashboard> {
     setState(() {
       _playerVolumePercent = limitedPercent;
     });
-    if (_competitionTimerStatus != CompetitionTimerStatus.running &&
-        _competitionTimerStatus != CompetitionTimerStatus.fadingOut) {
+    if (!_isCompetitionTimerActive) {
       unawaited(_applyPlaybackVolume(_normalPlaybackVolume));
     }
   }
 
   Future<void> _startCompetitionTimer() async {
-    if (!_isPlaying ||
-        !_isCustomDurationValid ||
-        _competitionTimerStatus == CompetitionTimerStatus.running ||
-        _competitionTimerStatus == CompetitionTimerStatus.fadingOut) {
+    if (!_isPlaying || !_isCustomDurationValid || _isCompetitionTimerActive) {
       return;
     }
 
@@ -914,10 +923,22 @@ class _MusicDashboardState extends State<MusicDashboard> {
         timer.cancel();
         setState(() {
           _competitionRemaining = Duration.zero;
-          _competitionTimerStatus = CompetitionTimerStatus.fadingOut;
+          _competitionTimerStatus = CompetitionTimerStatus.holdingPeak;
           _fadeOutVolume = 1;
         });
-        _beginFadeOut();
+        _peakHoldTimer?.cancel();
+        _peakHoldTimer = Timer(_peakVolumeHoldDuration, () {
+          _peakHoldTimer = null;
+          if (!mounted ||
+              _competitionTimerStatus != CompetitionTimerStatus.holdingPeak) {
+            return;
+          }
+
+          setState(() {
+            _competitionTimerStatus = CompetitionTimerStatus.fadingOut;
+          });
+          _beginFadeOut();
+        });
         return;
       }
 
@@ -941,6 +962,7 @@ class _MusicDashboardState extends State<MusicDashboard> {
 
   void _resetCompetitionTimer() {
     _competitionTimer?.cancel();
+    _peakHoldTimer?.cancel();
     _fadeOutTimer?.cancel();
     setState(() {
       _competitionRemaining = _competitionDuration;
@@ -1337,9 +1359,7 @@ class _MusicDashboardState extends State<MusicDashboard> {
       isPaused: _isPaused,
       isPreparing: _isPreparingTrack,
       playerVolumePercent: _playerVolumePercent,
-      canAdjustVolume:
-          _competitionTimerStatus != CompetitionTimerStatus.running &&
-          _competitionTimerStatus != CompetitionTimerStatus.fadingOut,
+      canAdjustVolume: !_isCompetitionTimerActive,
       playbackMode: _playbackMode,
       canStop: _playingTrack != null || _isPreparingTrack,
       canPlayPrevious: _canPlayPrevious,
@@ -2212,12 +2232,9 @@ class _CompetitionPanel extends StatelessWidget {
     final theme = Theme.of(context);
     final canEditSettings =
         timerStatus != CompetitionTimerStatus.running &&
+        timerStatus != CompetitionTimerStatus.holdingPeak &&
         timerStatus != CompetitionTimerStatus.fadingOut;
-    final canStart =
-        isMusicPlaying &&
-        isCustomDurationValid &&
-        timerStatus != CompetitionTimerStatus.running &&
-        timerStatus != CompetitionTimerStatus.fadingOut;
+    final canStart = isMusicPlaying && isCustomDurationValid && canEditSettings;
     final canStop =
         isMusicPlaying && timerStatus == CompetitionTimerStatus.running;
     final canReset =
@@ -2235,61 +2252,15 @@ class _CompetitionPanel extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    'Wettkampf-Timer',
-                    style:
-                        (dense
-                                ? theme.textTheme.titleMedium
-                                : theme.textTheme.titleLarge)
-                            ?.copyWith(fontWeight: FontWeight.w700),
-                  ),
-                ),
-                Chip(label: Text(_statusLabel)),
-              ],
+            Text(
+              'Wettkampf-Timer',
+              style:
+                  (dense
+                          ? theme.textTheme.titleMedium
+                          : theme.textTheme.titleLarge)
+                      ?.copyWith(fontWeight: FontWeight.w700),
             ),
             SizedBox(height: dense ? 8 : 12),
-            Row(
-              children: [
-                Text('Dauer', style: theme.textTheme.titleMedium),
-                const Spacer(),
-                DropdownButton<_CompetitionDurationChoice>(
-                  key: const ValueKey('competition-duration-dropdown'),
-                  value: durationChoice,
-                  onChanged: canEditSettings
-                      ? (choice) {
-                          if (choice != null) {
-                            onDurationChoiceChanged(choice);
-                          }
-                        }
-                      : null,
-                  items: [
-                    for (final choice in _CompetitionDurationChoice.values)
-                      DropdownMenuItem(
-                        value: choice,
-                        child: Text(_durationChoiceLabel(choice)),
-                      ),
-                  ],
-                ),
-              ],
-            ),
-            if (durationChoice == _CompetitionDurationChoice.custom)
-              TextFormField(
-                key: const ValueKey('custom-competition-duration-field'),
-                initialValue: customDurationText,
-                enabled: canEditSettings,
-                keyboardType: TextInputType.datetime,
-                onChanged: onCustomDurationChanged,
-                decoration: InputDecoration(
-                  labelText: 'Freie Zeit (Minuten:Sekunden)',
-                  hintText: '1:30',
-                  errorText: isCustomDurationValid
-                      ? null
-                      : 'Zeitformat z. B. 1:30 verwenden',
-                ),
-              ),
             Center(
               child: Text(
                 _formatTime(remaining),
@@ -2331,6 +2302,46 @@ class _CompetitionPanel extends StatelessWidget {
                 ),
               ],
             ),
+            SizedBox(height: dense ? 14 : 20),
+            Row(
+              children: [
+                Text('Dauer', style: theme.textTheme.titleMedium),
+                const Spacer(),
+                DropdownButton<_CompetitionDurationChoice>(
+                  key: const ValueKey('competition-duration-dropdown'),
+                  value: durationChoice,
+                  onChanged: canEditSettings
+                      ? (choice) {
+                          if (choice != null) {
+                            onDurationChoiceChanged(choice);
+                          }
+                        }
+                      : null,
+                  items: [
+                    for (final choice in _CompetitionDurationChoice.values)
+                      DropdownMenuItem(
+                        value: choice,
+                        child: Text(_durationChoiceLabel(choice)),
+                      ),
+                  ],
+                ),
+              ],
+            ),
+            if (durationChoice == _CompetitionDurationChoice.custom)
+              TextFormField(
+                key: const ValueKey('custom-competition-duration-field'),
+                initialValue: customDurationText,
+                enabled: canEditSettings,
+                keyboardType: TextInputType.datetime,
+                onChanged: onCustomDurationChanged,
+                decoration: InputDecoration(
+                  labelText: 'Freie Zeit (Minuten:Sekunden)',
+                  hintText: '1:30',
+                  errorText: isCustomDurationValid
+                      ? null
+                      : 'Zeitformat z. B. 1:30 verwenden',
+                ),
+              ),
             SizedBox(height: dense ? 10 : 16),
             Text('Fade-Out: $fadeOutSeconds Sekunden'),
             Slider(
@@ -2379,14 +2390,6 @@ class _CompetitionPanel extends StatelessWidget {
       _CompetitionDurationChoice.custom => 'Freie Zeitwahl',
     };
   }
-
-  String get _statusLabel => switch (timerStatus) {
-    CompetitionTimerStatus.ready => 'Bereit',
-    CompetitionTimerStatus.running => 'Läuft',
-    CompetitionTimerStatus.paused => 'Pausiert',
-    CompetitionTimerStatus.fadingOut => 'Fade-Out',
-    CompetitionTimerStatus.finished => 'Beendet',
-  };
 
   String _formatTime(Duration time) {
     final minutes = time.inMinutes;

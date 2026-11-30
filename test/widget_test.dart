@@ -244,11 +244,16 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Wettkampf-Timer'), findsOneWidget);
+      expect(find.text('Bereit'), findsNothing);
       expect(
         find.byKey(const ValueKey('competition-timer-display')),
         findsOneWidget,
       );
       expect(find.text('2 Minuten'), findsOneWidget);
+      expect(
+        tester.getTopLeft(find.text('Start')).dy,
+        lessThan(tester.getTopLeft(find.text('Dauer')).dy),
+      );
       expect(
         tester
             .widget<FilledButton>(find.widgetWithText(FilledButton, 'Start'))
