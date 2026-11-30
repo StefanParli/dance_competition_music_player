@@ -11,7 +11,7 @@ import 'music_library.dart';
 
 enum PlaybackMode { playNext, singleTrack, repeatCurrent }
 
-enum DashboardViewMode { player, competition }
+enum DashboardViewMode { player, competition, speed }
 
 enum DashboardDensity { normal, compact }
 
@@ -20,6 +20,8 @@ enum CompetitionTimerStatus { ready, running, paused, fadingOut, finished }
 const _maximumPlayerVolumePercent = 70;
 const _maximumVolumeBoostPercent = 30;
 const _maximumTimerVolumePercent = 100;
+const _minimumPlaybackRate = 0.5;
+const _maximumPlaybackRate = 2.0;
 
 enum _CompetitionDurationChoice {
   oneMinute,
@@ -66,6 +68,7 @@ class _MusicDashboardState extends State<MusicDashboard> {
   static const _lastFolderLocationKey = 'lastMusicFolderLocation';
   static const _lastFolderNameKey = 'lastMusicFolderName';
   static const _includeSubfoldersKey = 'includeSubfolders';
+  static const _customCompetitionDurationKey = 'customCompetitionDuration';
 
   final _scaffoldKey = GlobalKey<ScaffoldState>();
   final _library = MusicLibraryService();
@@ -103,6 +106,7 @@ class _MusicDashboardState extends State<MusicDashboard> {
   Duration _fadeOutDuration = const Duration(seconds: 5);
   int _playerVolumePercent = _maximumPlayerVolumePercent;
   int _volumeBoostPercent = 0;
+  double _playbackRate = 1;
   double _fadeOutVolume = 1;
   Timer? _competitionTimer;
   Timer? _fadeOutTimer;
@@ -112,7 +116,7 @@ class _MusicDashboardState extends State<MusicDashboard> {
   @override
   void initState() {
     super.initState();
-    unawaited(_restoreLastMusicFolder());
+    unawaited(_restoreSavedPreferences());
   }
 
   Future<void> _chooseMusicFolder() async {
@@ -175,10 +179,24 @@ class _MusicDashboardState extends State<MusicDashboard> {
     }
   }
 
-  Future<void> _restoreLastMusicFolder() async {
+  Future<void> _restoreSavedPreferences() async {
     final preferences = await SharedPreferences.getInstance();
+    if (!mounted) {
+      return;
+    }
+
+    final customDurationText = preferences.getString(
+      _customCompetitionDurationKey,
+    );
+    if (customDurationText != null &&
+        _parseCustomDuration(customDurationText) != null) {
+      setState(() {
+        _customDurationText = customDurationText.trim();
+      });
+    }
+
     final location = preferences.getString(_lastFolderLocationKey);
-    if (!mounted || location == null || location.isEmpty) {
+    if (location == null || location.isEmpty) {
       return;
     }
 
@@ -263,6 +281,23 @@ class _MusicDashboardState extends State<MusicDashboard> {
     ]);
     if (results.any((saved) => !saved)) {
       _showFolderError('Die Ordnerauswahl konnte nicht gespeichert werden.');
+    }
+  }
+
+  Future<void> _saveCustomCompetitionDuration(String value) async {
+    final preferences = await SharedPreferences.getInstance();
+    final saved = await preferences.setString(
+      _customCompetitionDurationKey,
+      value,
+    );
+    if (!saved && mounted) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          const SnackBar(
+            content: Text('Die freie Zeit konnte nicht gespeichert werden.'),
+          ),
+        );
     }
   }
 
@@ -438,6 +473,9 @@ class _MusicDashboardState extends State<MusicDashboard> {
         DeviceFileSource(preparedTrack.path),
         volume: _currentPlaybackVolume,
       );
+      if (_playbackRate != 1) {
+        await _applyPlaybackRate(_playbackRate);
+      }
       await _applyPlaybackVolume(_currentPlaybackVolume);
     } on PlatformException catch (error) {
       _showPlaybackError(error.message ?? error.code);
@@ -739,6 +777,9 @@ class _MusicDashboardState extends State<MusicDashboard> {
         _competitionTimerStatus = CompetitionTimerStatus.ready;
       }
     });
+    if (duration != null) {
+      unawaited(_saveCustomCompetitionDuration(value.trim()));
+    }
   }
 
   void _setFadeOutDuration(int seconds) {
@@ -895,6 +936,32 @@ class _MusicDashboardState extends State<MusicDashboard> {
     }
   }
 
+  void _setPlaybackRate(double playbackRate) {
+    final rate = playbackRate
+        .clamp(_minimumPlaybackRate, _maximumPlaybackRate)
+        .toDouble();
+    setState(() {
+      _playbackRate = rate;
+    });
+
+    if (_playingTrack != null && !_isPreparingTrack) {
+      unawaited(_applyPlaybackRate(rate));
+    }
+  }
+
+  Future<void> _applyPlaybackRate(double playbackRate) async {
+    final player = _audioPlayer;
+    if (player == null) {
+      return;
+    }
+
+    try {
+      await player.setPlaybackRate(playbackRate);
+    } on PlatformException catch (error) {
+      _showPlaybackError(error.message ?? error.code);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final isWideScreen = MediaQuery.sizeOf(context).width >= 760;
@@ -939,11 +1006,7 @@ class _MusicDashboardState extends State<MusicDashboard> {
                               child: _buildViewModeSelector(),
                             ),
                             Expanded(
-                              child: _viewMode == DashboardViewMode.player
-                                  ? _buildPlayerPanel(compact: false)
-                                  : _buildCompetitionModeContent(
-                                      compact: false,
-                                    ),
+                              child: _buildViewModeContent(compact: false),
                             ),
                           ],
                         ),
@@ -969,10 +1032,7 @@ class _MusicDashboardState extends State<MusicDashboard> {
           const SizedBox(height: 16),
           _buildViewModeSelector(),
           const SizedBox(height: 16),
-          if (_viewMode == DashboardViewMode.player)
-            _buildPlayerPanel(compact: true)
-          else
-            _buildCompetitionModeContent(compact: true),
+          _buildViewModeContent(compact: true),
         ],
       ),
     );
@@ -1046,19 +1106,26 @@ class _MusicDashboardState extends State<MusicDashboard> {
   }
 
   Widget _buildViewModeSelector() {
+    final showIcons = MediaQuery.sizeOf(context).width >= 420;
     return SegmentedButton<DashboardViewMode>(
-      segments: const [
+      segments: [
         ButtonSegment(
           value: DashboardViewMode.player,
           label: Text('Player'),
-          icon: Icon(Icons.music_note_rounded),
+          icon: showIcons ? const Icon(Icons.music_note_rounded) : null,
         ),
         ButtonSegment(
           value: DashboardViewMode.competition,
           label: Text('Wettkampf'),
-          icon: Icon(Icons.emoji_events_outlined),
+          icon: showIcons ? const Icon(Icons.emoji_events_outlined) : null,
+        ),
+        ButtonSegment(
+          value: DashboardViewMode.speed,
+          label: Text('Tempo'),
+          icon: showIcons ? const Icon(Icons.speed_rounded) : null,
         ),
       ],
+      showSelectedIcon: false,
       selected: {_viewMode},
       onSelectionChanged: (selection) {
         setState(() {
@@ -1068,10 +1135,38 @@ class _MusicDashboardState extends State<MusicDashboard> {
     );
   }
 
+  Widget _buildViewModeContent({required bool compact}) {
+    return switch (_viewMode) {
+      DashboardViewMode.player => _buildPlayerPanel(compact: compact),
+      DashboardViewMode.competition => _buildCompetitionModeContent(
+        compact: compact,
+      ),
+      DashboardViewMode.speed => _buildSpeedModeContent(compact: compact),
+    };
+  }
+
   Widget _buildCompetitionModeContent({required bool compact}) {
     final content = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [_buildPlayerPanel(compact: true), _buildCompetitionPanel()],
+    );
+    if (compact) {
+      return content;
+    }
+    return SingleChildScrollView(child: content);
+  }
+
+  Widget _buildSpeedModeContent({required bool compact}) {
+    final content = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _buildPlayerPanel(compact: true),
+        _PlaybackSpeedPanel(
+          playbackRate: _playbackRate,
+          dense: _dashboardDensity == DashboardDensity.compact,
+          onPlaybackRateChanged: _setPlaybackRate,
+        ),
+      ],
     );
     if (compact) {
       return content;
@@ -1513,31 +1608,6 @@ class PlayerPanel extends StatelessWidget {
         .clamp(0, sliderMax)
         .toDouble();
     final children = <Widget>[
-      Row(
-        children: [
-          Text(
-            'MUSIKPLAYER',
-            style: theme.textTheme.labelMedium?.copyWith(
-              color: theme.colorScheme.primary,
-              fontWeight: FontWeight.w700,
-              letterSpacing: 1.2,
-            ),
-          ),
-          const Spacer(),
-          IconButton(
-            onPressed: null,
-            tooltip: 'Einstellungen (später verfügbar)',
-            icon: const Icon(Icons.settings_outlined),
-          ),
-        ],
-      ),
-      SizedBox(
-        height: dense
-            ? 12
-            : compact
-            ? 24
-            : 32,
-      ),
       ConstrainedBox(
         constraints: BoxConstraints(maxWidth: dense ? 440 : 520),
         child: Column(
@@ -1735,19 +1805,21 @@ class PlayerPanel extends StatelessWidget {
           ],
         ),
       ),
-      SizedBox(
-        height: dense
-            ? 16
-            : compact
-            ? 32
-            : 24,
-      ),
-      Text(
-        isPreparing ? 'Titel wird vorbereitet…' : 'MVP-03: Musik abspielen',
-        style: theme.textTheme.bodySmall?.copyWith(
-          color: theme.colorScheme.onSurfaceVariant,
+      if (isPreparing) ...[
+        SizedBox(
+          height: dense
+              ? 16
+              : compact
+              ? 32
+              : 24,
         ),
-      ),
+        Text(
+          'Titel wird vorbereitet…',
+          style: theme.textTheme.bodySmall?.copyWith(
+            color: theme.colorScheme.onSurfaceVariant,
+          ),
+        ),
+      ],
     ];
 
     if (compact) {
@@ -1790,6 +1862,106 @@ class PlayerPanel extends StatelessWidget {
     PlaybackMode.singleTrack => 'Nur einzelnes Lied',
     PlaybackMode.repeatCurrent => 'Aktuelles Lied wiederholen',
   };
+}
+
+class _PlaybackSpeedPanel extends StatelessWidget {
+  const _PlaybackSpeedPanel({
+    required this.playbackRate,
+    required this.dense,
+    required this.onPlaybackRateChanged,
+  });
+
+  final double playbackRate;
+  final bool dense;
+  final ValueChanged<double> onPlaybackRateChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Card(
+      margin: EdgeInsets.fromLTRB(
+        dense ? 12 : 24,
+        0,
+        dense ? 12 : 24,
+        dense ? 12 : 24,
+      ),
+      child: Padding(
+        padding: EdgeInsets.all(dense ? 12 : 20),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    'Liedtempo',
+                    style:
+                        (dense
+                                ? theme.textTheme.titleMedium
+                                : theme.textTheme.titleLarge)
+                            ?.copyWith(fontWeight: FontWeight.w700),
+                  ),
+                ),
+                Text(
+                  _formatPlaybackRate(playbackRate),
+                  key: const ValueKey('playback-speed-value'),
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ],
+            ),
+            SizedBox(height: dense ? 4 : 8),
+            Slider(
+              key: const ValueKey('playback-speed-slider'),
+              value: playbackRate,
+              min: _minimumPlaybackRate,
+              max: _maximumPlaybackRate,
+              divisions: 30,
+              label: _formatPlaybackRate(playbackRate),
+              semanticFormatterCallback: (value) =>
+                  '${_formatPlaybackRate(value)} Geschwindigkeit',
+              onChanged: onPlaybackRateChanged,
+            ),
+            LayoutBuilder(
+              builder: (context, constraints) {
+                final resetButton = constraints.maxWidth < 360
+                    ? IconButton(
+                        key: const ValueKey('reset-playback-speed-button'),
+                        tooltip: 'Normaltempo wiederherstellen',
+                        onPressed: playbackRate == 1
+                            ? null
+                            : () => onPlaybackRateChanged(1),
+                        icon: const Icon(Icons.restore_rounded),
+                      )
+                    : TextButton.icon(
+                        key: const ValueKey('reset-playback-speed-button'),
+                        onPressed: playbackRate == 1
+                            ? null
+                            : () => onPlaybackRateChanged(1),
+                        icon: const Icon(Icons.restore_rounded),
+                        label: const Text('Normaltempo'),
+                      );
+                return Row(
+                  children: [
+                    Text(_formatPlaybackRate(_minimumPlaybackRate)),
+                    const Spacer(),
+                    resetButton,
+                    const Spacer(),
+                    Text(_formatPlaybackRate(_maximumPlaybackRate)),
+                  ],
+                );
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+String _formatPlaybackRate(double playbackRate) {
+  return '${playbackRate.toStringAsFixed(2).replaceFirst('.', ',')}×';
 }
 
 class _CompetitionPanel extends StatelessWidget {

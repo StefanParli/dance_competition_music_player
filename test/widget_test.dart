@@ -56,7 +56,8 @@ void main() {
       findsOneWidget,
     );
     expect(find.text('Wiedergabeliste'), findsNothing);
-    expect(find.text('MVP-03: Musik abspielen'), findsOneWidget);
+    expect(find.text('MUSIKPLAYER'), findsNothing);
+    expect(find.text('MVP-03: Musik abspielen'), findsNothing);
     final playButton = tester.widget<IconButton>(
       find.widgetWithIcon(IconButton, Icons.play_arrow_rounded),
     );
@@ -126,6 +127,64 @@ void main() {
       tester.getSize(find.byKey(const ValueKey('player-artwork'))).width,
       128,
     );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('tempo mode changes the playback rate and resets to normal', (
+    WidgetTester tester,
+  ) async {
+    tester.view.physicalSize = const Size(1024, 768);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(const DanceMusicApp());
+    await tester.tap(find.text('Tempo'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Liedtempo'), findsOneWidget);
+    var speedSlider = tester.widget<Slider>(
+      find.byKey(const ValueKey('playback-speed-slider')),
+    );
+    expect(speedSlider.min, 0.5);
+    expect(speedSlider.max, 2);
+    expect(speedSlider.divisions, 30);
+    speedSlider.onChanged!(1.5);
+    await tester.pump();
+
+    expect(
+      tester
+          .widget<Text>(find.byKey(const ValueKey('playback-speed-value')))
+          .data,
+      '1,50×',
+    );
+
+    final resetButton = find.byKey(
+      const ValueKey('reset-playback-speed-button'),
+    );
+    await tester.ensureVisible(resetButton);
+    await tester.pumpAndSettle();
+    await tester.tap(resetButton);
+    await tester.pumpAndSettle();
+
+    speedSlider = tester.widget<Slider>(
+      find.byKey(const ValueKey('playback-speed-slider')),
+    );
+    expect(speedSlider.value, 1);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('tempo mode fits a narrow screen', (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(const DanceMusicApp());
+    await tester.tap(find.text('Tempo'));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('playback-speed-slider')), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -268,6 +327,39 @@ void main() {
 
     await tester.enterText(durationField, '4:15');
     await tester.pumpAndSettle();
+    expect(
+      tester
+          .widget<Text>(find.byKey(const ValueKey('competition-timer-display')))
+          .data,
+      '4:15',
+    );
+
+    final preferences = await SharedPreferences.getInstance();
+    expect(preferences.getString('customCompetitionDuration'), '4:15');
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpWidget(const DanceMusicApp());
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Wettkampf'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(
+      find.byKey(const ValueKey('competition-duration-dropdown')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.byKey(const ValueKey('competition-duration-dropdown')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Freie Zeitwahl'));
+    await tester.pumpAndSettle();
+
+    final restoredDurationField = find.byKey(
+      const ValueKey('custom-competition-duration-field'),
+    );
+    expect(
+      tester.widget<TextFormField>(restoredDurationField).initialValue,
+      '4:15',
+    );
     expect(
       tester
           .widget<Text>(find.byKey(const ValueKey('competition-timer-display')))
