@@ -37,6 +37,7 @@ enum AppFontChoice {
 }
 
 const _maximumPlayerVolumePercent = 70;
+const _maximumPlayerVolumeDisplayPercent = 100;
 const _maximumVolumeBoostPercent = 30;
 const _maximumTimerVolumePercent = 100;
 const _volumeBoostRampDuration = Duration(milliseconds: 500);
@@ -44,6 +45,18 @@ const _volumeBoostRampInterval = Duration(milliseconds: 50);
 const _peakVolumeHoldDuration = Duration(milliseconds: 500);
 const _minimumPlaybackRate = 0.5;
 const _maximumPlaybackRate = 2.0;
+
+int _playerVolumeDisplayPercent(int playerVolumePercent) =>
+    (playerVolumePercent /
+            _maximumPlayerVolumePercent *
+            _maximumPlayerVolumeDisplayPercent)
+        .round();
+
+int _playerVolumePercentFromDisplay(double displayPercent) =>
+    (displayPercent /
+            _maximumPlayerVolumeDisplayPercent *
+            _maximumPlayerVolumePercent)
+        .round();
 
 enum _CompetitionDurationChoice {
   oneMinute,
@@ -1362,7 +1375,7 @@ class _MusicDashboardState extends State<MusicDashboard> {
       timerStatus: _competitionTimerStatus,
       fadeOutSeconds: _fadeOutDuration.inSeconds,
       volumeBoostPercent: _volumeBoostPercent,
-      playerVolumePercent: _playerVolumePercent,
+      playerVolumePercent: _playerVolumeDisplayPercent(_playerVolumePercent),
       timerVolumePercent: _competitionPlaybackVolumePercent,
       dense: _dashboardDensity == DashboardDensity.compact,
       isMusicPlaying: _isPlaying,
@@ -1961,17 +1974,23 @@ class PlayerPanel extends StatelessWidget {
             SizedBox(height: dense ? 6 : 12),
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [Text('Playerpegel'), Text('$playerVolumePercent %')],
+              children: [
+                Text('Playerpegel'),
+                Text('${_playerVolumeDisplayPercent(playerVolumePercent)} %'),
+              ],
             ),
             Slider(
               key: const ValueKey('player-volume-slider'),
-              value: playerVolumePercent.toDouble(),
+              value: _playerVolumeDisplayPercent(playerVolumePercent)
+                  .toDouble(),
               min: 0,
-              max: _maximumPlayerVolumePercent.toDouble(),
-              divisions: _maximumPlayerVolumePercent,
-              label: '$playerVolumePercent %',
+              max: _maximumPlayerVolumeDisplayPercent.toDouble(),
+              divisions: _maximumPlayerVolumeDisplayPercent,
+              label:
+                  '${_playerVolumeDisplayPercent(playerVolumePercent)} %',
               onChanged: canAdjustVolume && !isPreparing
-                  ? (value) => onVolumeChanged(value.round())
+                  ? (value) =>
+                        onVolumeChanged(_playerVolumePercentFromDisplay(value))
                   : null,
             ),
             SizedBox(height: dense ? 12 : 24),

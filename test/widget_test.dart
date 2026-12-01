@@ -277,8 +277,8 @@ void main() {
       final playerVolumeSlider = tester.widget<Slider>(
         find.byKey(const ValueKey('player-volume-slider')),
       );
-      expect(playerVolumeSlider.value, 70);
-      expect(playerVolumeSlider.max, 70);
+      expect(playerVolumeSlider.value, 100);
+      expect(playerVolumeSlider.max, 100);
 
       final volumeBoostSlider = tester.widget<Slider>(
         find.byKey(const ValueKey('volume-boost-slider')),
@@ -287,7 +287,7 @@ void main() {
       expect(volumeBoostSlider.divisions, 6);
       expect(
         find.text(
-          'Anhebung: 0 % · Normalpegel: 70 % · '
+          'Anhebung: 0 % · Normalpegel: 100 % · '
           'Timerpegel: 70 % (max. 100 %)',
         ),
         findsOneWidget,
@@ -297,7 +297,7 @@ void main() {
       await tester.pump();
       expect(
         find.text(
-          'Anhebung: 30 % · Normalpegel: 70 % · '
+          'Anhebung: 30 % · Normalpegel: 100 % · '
           'Timerpegel: 100 % (max. 100 %)',
         ),
         findsOneWidget,
@@ -308,7 +308,7 @@ void main() {
       expect(
         find.text(
           'Anhebung: 30 % · Normalpegel: 50 % · '
-          'Timerpegel: 80 % (max. 100 %)',
+          'Timerpegel: 65 % (max. 100 %)',
         ),
         findsOneWidget,
       );
@@ -320,7 +320,7 @@ void main() {
       expect(
         find.text(
           'Anhebung: 30 % · Normalpegel: 50 % · '
-          'Timerpegel: 80 % (max. 100 %)',
+          'Timerpegel: 65 % (max. 100 %)',
         ),
         findsOneWidget,
       );
@@ -468,10 +468,10 @@ void main() {
     final volumeSlider = tester.widget<Slider>(
       find.byKey(const ValueKey('player-volume-slider')),
     );
-    expect(volumeSlider.value, 43);
-    expect(volumeSlider.max, 70);
+    expect(volumeSlider.value, 61);
+    expect(volumeSlider.max, 100);
     volumeSlider.onChanged!(32);
-    expect(changedVolume, 32);
+    expect(changedVolume, 22);
 
     positionSlider.onChanged!(60000);
     positionSlider.onChangeEnd!(60000);
