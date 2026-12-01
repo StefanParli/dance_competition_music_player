@@ -36,6 +36,9 @@ sudo pacman -S --needed gstreamer gst-libav gst-plugins-base gst-plugins-good
 Öffne das Projekt in VS Code und führe anschließend den Befehl
 **Dev Containers: Reopen in Container** aus. Das Container-Image enthält die
 Flutter-SDK sowie die Abhängigkeiten für Linux-Desktop-Builds und Web.
+Für Linux-Audio in WSL2 wird der WSLg-PulseAudio-Socket in den Container
+eingebunden. Nach Änderungen an der Audio-Konfiguration den Container neu
+erstellen (**Dev Containers: Rebuild Container**).
 
 Nach dem Start werden Abhängigkeiten automatisch installiert:
 

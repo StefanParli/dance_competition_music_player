@@ -19,6 +19,7 @@ enum CompetitionTimerStatus {
   ready,
   running,
   paused,
+  boosting,
   holdingPeak,
   fadingOut,
   finished,
@@ -38,6 +39,8 @@ enum AppFontChoice {
 const _maximumPlayerVolumePercent = 70;
 const _maximumVolumeBoostPercent = 30;
 const _maximumTimerVolumePercent = 100;
+const _volumeBoostRampDuration = Duration(milliseconds: 500);
+const _volumeBoostRampInterval = Duration(milliseconds: 50);
 const _peakVolumeHoldDuration = Duration(milliseconds: 500);
 const _minimumPlaybackRate = 0.5;
 const _maximumPlaybackRate = 2.0;
@@ -167,6 +170,7 @@ class _MusicDashboardState extends State<MusicDashboard> {
   DashboardDensity _dashboardDensity = DashboardDensity.normal;
   bool _isSidebarPinned = true;
   CompetitionTimerStatus _competitionTimerStatus = CompetitionTimerStatus.ready;
+  double _volumeBoostProgress = 0;
   _CompetitionDurationChoice _competitionDurationChoice =
       _CompetitionDurationChoice.twoMinutes;
   Duration _competitionDuration = const Duration(minutes: 2);
@@ -179,6 +183,7 @@ class _MusicDashboardState extends State<MusicDashboard> {
   double _playbackRate = 1;
   double _fadeOutVolume = 1;
   Timer? _competitionTimer;
+  Timer? _volumeBoostRampTimer;
   Timer? _peakHoldTimer;
   Timer? _fadeOutTimer;
   Duration _position = Duration.zero;
@@ -567,6 +572,7 @@ class _MusicDashboardState extends State<MusicDashboard> {
   Future<void> _stopPlayback({bool resetCompetitionTimer = true}) async {
     ++_playbackRequestId;
     _competitionTimer?.cancel();
+    _volumeBoostRampTimer?.cancel();
     _peakHoldTimer?.cancel();
     _fadeOutTimer?.cancel();
     if (mounted) {
@@ -577,6 +583,7 @@ class _MusicDashboardState extends State<MusicDashboard> {
         _competitionRemaining = resetCompetitionTimer
             ? _competitionDuration
             : Duration.zero;
+        _volumeBoostProgress = 0;
         _fadeOutVolume = 1;
       });
     }
@@ -737,6 +744,7 @@ class _MusicDashboardState extends State<MusicDashboard> {
   @override
   void dispose() {
     _competitionTimer?.cancel();
+    _volumeBoostRampTimer?.cancel();
     _peakHoldTimer?.cancel();
     _fadeOutTimer?.cancel();
     _playlistSearchController.dispose();
@@ -775,6 +783,7 @@ class _MusicDashboardState extends State<MusicDashboard> {
 
   bool get _isCompetitionTimerActive =>
       _competitionTimerStatus == CompetitionTimerStatus.running ||
+      _competitionTimerStatus == CompetitionTimerStatus.boosting ||
       _competitionTimerStatus == CompetitionTimerStatus.holdingPeak ||
       _competitionTimerStatus == CompetitionTimerStatus.fadingOut;
 
@@ -784,7 +793,12 @@ class _MusicDashboardState extends State<MusicDashboard> {
           .toInt();
 
   double get _currentPlaybackVolume => switch (_competitionTimerStatus) {
-    CompetitionTimerStatus.running || CompetitionTimerStatus.holdingPeak =>
+    CompetitionTimerStatus.running => _normalPlaybackVolume,
+    CompetitionTimerStatus.boosting =>
+      _normalPlaybackVolume +
+          ((_competitionPlaybackVolumePercent / 100) - _normalPlaybackVolume) *
+              _volumeBoostProgress,
+    CompetitionTimerStatus.holdingPeak =>
       _competitionPlaybackVolumePercent / 100,
     CompetitionTimerStatus.fadingOut =>
       (_competitionPlaybackVolumePercent / 100) * _fadeOutVolume,
@@ -905,6 +919,7 @@ class _MusicDashboardState extends State<MusicDashboard> {
     setState(() {
       _competitionRemaining = remaining;
       _competitionTimerStatus = CompetitionTimerStatus.running;
+      _volumeBoostProgress = 0;
     });
     await _applyPlaybackVolume(_currentPlaybackVolume);
     if (!mounted || _competitionTimerStatus != CompetitionTimerStatus.running) {
@@ -923,22 +938,11 @@ class _MusicDashboardState extends State<MusicDashboard> {
         timer.cancel();
         setState(() {
           _competitionRemaining = Duration.zero;
-          _competitionTimerStatus = CompetitionTimerStatus.holdingPeak;
+          _competitionTimerStatus = CompetitionTimerStatus.boosting;
+          _volumeBoostProgress = 0;
           _fadeOutVolume = 1;
         });
-        _peakHoldTimer?.cancel();
-        _peakHoldTimer = Timer(_peakVolumeHoldDuration, () {
-          _peakHoldTimer = null;
-          if (!mounted ||
-              _competitionTimerStatus != CompetitionTimerStatus.holdingPeak) {
-            return;
-          }
-
-          setState(() {
-            _competitionTimerStatus = CompetitionTimerStatus.fadingOut;
-          });
-          _beginFadeOut();
-        });
+        _beginVolumeBoostRamp();
         return;
       }
 
@@ -962,14 +966,59 @@ class _MusicDashboardState extends State<MusicDashboard> {
 
   void _resetCompetitionTimer() {
     _competitionTimer?.cancel();
+    _volumeBoostRampTimer?.cancel();
     _peakHoldTimer?.cancel();
     _fadeOutTimer?.cancel();
     setState(() {
       _competitionRemaining = _competitionDuration;
       _competitionTimerStatus = CompetitionTimerStatus.ready;
+      _volumeBoostProgress = 0;
       _fadeOutVolume = 1;
     });
     unawaited(_applyPlaybackVolume(_normalPlaybackVolume));
+  }
+
+  void _beginVolumeBoostRamp() {
+    _volumeBoostRampTimer?.cancel();
+    final stopwatch = Stopwatch()..start();
+    _volumeBoostRampTimer = Timer.periodic(_volumeBoostRampInterval, (timer) {
+      if (!mounted ||
+          _competitionTimerStatus != CompetitionTimerStatus.boosting) {
+        timer.cancel();
+        return;
+      }
+
+      final progress =
+          (stopwatch.elapsedMicroseconds /
+                  _volumeBoostRampDuration.inMicroseconds)
+              .clamp(0, 1)
+              .toDouble();
+      setState(() {
+        _volumeBoostProgress = progress;
+        if (progress >= 1) {
+          _competitionTimerStatus = CompetitionTimerStatus.holdingPeak;
+        }
+      });
+      unawaited(_applyPlaybackVolume(_currentPlaybackVolume));
+
+      if (progress >= 1) {
+        timer.cancel();
+        _volumeBoostRampTimer = null;
+        _peakHoldTimer?.cancel();
+        _peakHoldTimer = Timer(_peakVolumeHoldDuration, () {
+          _peakHoldTimer = null;
+          if (!mounted ||
+              _competitionTimerStatus != CompetitionTimerStatus.holdingPeak) {
+            return;
+          }
+
+          setState(() {
+            _competitionTimerStatus = CompetitionTimerStatus.fadingOut;
+          });
+          _beginFadeOut();
+        });
+      }
+    });
   }
 
   void _beginFadeOut() {
@@ -2232,6 +2281,7 @@ class _CompetitionPanel extends StatelessWidget {
     final theme = Theme.of(context);
     final canEditSettings =
         timerStatus != CompetitionTimerStatus.running &&
+        timerStatus != CompetitionTimerStatus.boosting &&
         timerStatus != CompetitionTimerStatus.holdingPeak &&
         timerStatus != CompetitionTimerStatus.fadingOut;
     final canStart = isMusicPlaying && isCustomDurationValid && canEditSettings;
