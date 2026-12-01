@@ -31,6 +31,22 @@ CachyOS/Arch installierst du sie mit:
 sudo pacman -S --needed gstreamer gst-libav gst-plugins-base gst-plugins-good
 ```
 
+## In einem Dev Container entwickeln
+
+Öffne das Projekt in VS Code und führe anschließend den Befehl
+**Dev Containers: Reopen in Container** aus. Das Container-Image enthält die
+Flutter-SDK sowie die Abhängigkeiten für Linux-Desktop-Builds und Web.
+
+Nach dem Start werden Abhängigkeiten automatisch installiert:
+
+```sh
+flutter pub get
+flutter run -d linux       # Linux-Desktop
+flutter run -d chrome --web-hostname 0.0.0.0 --web-port 8080
+```
+
+Android-Builds benötigen zusätzlich eine Android-SDK- und Geräte-/Emulator-Verbindung.
+
 ## Releases installieren
 
 Veröffentlichte Builds findest du unter
