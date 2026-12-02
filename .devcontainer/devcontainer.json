@@ -5,10 +5,10 @@
     "context": ".."
   },
   "mounts": [
-    "source=/mnt/wslg,target=/mnt/wslg,type=bind,readonly"
+    "source=${localEnv:XDG_RUNTIME_DIR}/pulse/native,target=/tmp/pulse/native,type=bind"
   ],
   "containerEnv": {
-    "PULSE_SERVER": "unix:/mnt/wslg/PulseServer"
+    "PULSE_SERVER": "unix:/tmp/pulse/native"
   },
   "customizations": {
     "vscode": {

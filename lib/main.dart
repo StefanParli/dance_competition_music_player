@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:audio_decoder/audio_decoder.dart';
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -8,6 +9,7 @@ import 'package:saf/saf.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'music_library.dart';
+import 'music_tempo_analyzer.dart';
 
 enum PlaybackMode { playNext, singleTrack, repeatCurrent }
 
@@ -157,6 +159,7 @@ class _MusicDashboardState extends State<MusicDashboard> {
 
   final _scaffoldKey = GlobalKey<ScaffoldState>();
   final _library = MusicLibraryService();
+  final _tempoAnalyzer = MusicTempoAnalyzer();
   final _playlistSearchController = TextEditingController();
 
   AudioPlayer? _audioPlayer;
@@ -171,6 +174,11 @@ class _MusicDashboardState extends State<MusicDashboard> {
   List<MusicTrack> _tracksInOrder = const [];
   MusicTrack? _selectedTrack;
   MusicTrack? _playingTrack;
+  final Map<String, TrackTempoAnalysis> _tempoCache = {};
+  TrackTempoAnalysis? _selectedTrackTempo;
+  String? _tempoAnalysisError;
+  int _tempoAnalysisRequestId = 0;
+  bool _isAnalyzingTempo = false;
   bool _includeSubfolders = true;
   bool _isScanning = false;
   bool _isPreparingTrack = false;
@@ -252,6 +260,7 @@ class _MusicDashboardState extends State<MusicDashboard> {
         _selectedTrack = null;
         _includeSubfolders = includeSubfolders;
       });
+      _loadSelectedTrackTempo(null);
     } on FileSystemException catch (error) {
       _showFolderError(error.message);
     } on SafException catch (error) {
@@ -427,6 +436,76 @@ class _MusicDashboardState extends State<MusicDashboard> {
     setState(() {
       _selectedTrack = track;
     });
+    _loadSelectedTrackTempo(track);
+  }
+
+  void _loadSelectedTrackTempo(MusicTrack? track) {
+    final requestId = ++_tempoAnalysisRequestId;
+    if (track == null) {
+      setState(() {
+        _selectedTrackTempo = null;
+        _tempoAnalysisError = null;
+        _isAnalyzingTempo = false;
+      });
+      return;
+    }
+
+    final cachedAnalysis = _tempoCache[track.id];
+    if (cachedAnalysis != null) {
+      setState(() {
+        _selectedTrackTempo = cachedAnalysis;
+        _tempoAnalysisError = null;
+        _isAnalyzingTempo = false;
+      });
+      return;
+    }
+
+    setState(() {
+      _selectedTrackTempo = null;
+      _tempoAnalysisError = null;
+      _isAnalyzingTempo = true;
+    });
+    unawaited(_analyzeTrackTempo(track, requestId));
+  }
+
+  Future<void> _analyzeTrackTempo(MusicTrack track, int requestId) async {
+    PreparedAudioTrack? preparedTrack;
+    TrackTempoAnalysis? analysis;
+    String? errorMessage;
+
+    try {
+      preparedTrack = await _library.prepareTrackForPlayback(track);
+      analysis = await _tempoAnalyzer.analyze(preparedTrack.path);
+      _tempoCache[track.id] = analysis;
+    } on AudioConversionException catch (error) {
+      errorMessage = error.toString();
+    } on FileSystemException catch (error) {
+      errorMessage = error.message;
+    } on PlatformException catch (error) {
+      errorMessage = error.message ?? error.code;
+    } on SafException catch (error) {
+      errorMessage = error.message;
+    } finally {
+      if (preparedTrack != null) {
+        try {
+          await preparedTrack.dispose();
+        } on FileSystemException catch (error) {
+          _showPlayerMessage(
+            'Temporäre Audiodatei konnte nicht gelöscht werden: '
+            '${error.message}',
+          );
+        }
+      }
+    }
+
+    if (!mounted || requestId != _tempoAnalysisRequestId) {
+      return;
+    }
+    setState(() {
+      _selectedTrackTempo = analysis;
+      _tempoAnalysisError = errorMessage ?? analysis?.message;
+      _isAnalyzingTempo = false;
+    });
   }
 
   void _selectTrackFromPlaylist(MusicTrack track) {
@@ -558,6 +637,7 @@ class _MusicDashboardState extends State<MusicDashboard> {
         _isPlaying = false;
         _isPaused = false;
       });
+      _loadSelectedTrackTempo(track);
 
       await player.play(
         DeviceFileSource(preparedTrack.path),
@@ -1205,7 +1285,11 @@ class _MusicDashboardState extends State<MusicDashboard> {
               alignment: WrapAlignment.end,
               crossAxisAlignment: WrapCrossAlignment.center,
               spacing: 4,
-              children: [_buildFontSelector(), _buildDensitySelector()],
+              children: [
+                if (_selectedTrack != null) _buildTempoReadout(),
+                _buildFontSelector(),
+                _buildDensitySelector(),
+              ],
             ),
           ),
         ],
@@ -1216,10 +1300,52 @@ class _MusicDashboardState extends State<MusicDashboard> {
       children: [
         if (showPlaylistButton) ...[playlistButton, const SizedBox(width: 8)],
         const Spacer(),
+        if (_selectedTrack != null) ...[
+          _buildTempoReadout(),
+          const SizedBox(width: 8),
+        ],
         _buildFontSelector(),
         const SizedBox(width: 8),
         _buildDensitySelector(),
       ],
+    );
+  }
+
+  Widget _buildTempoReadout() {
+    final theme = Theme.of(context);
+    final tempo = _selectedTrackTempo?.tempo;
+    final effectiveBpm = tempo == null
+        ? null
+        : (tempo.bpm * _playbackRate).round();
+    final bpmLabel = _isAnalyzingTempo
+        ? '… BPM'
+        : effectiveBpm == null
+        ? '— BPM'
+        : '$effectiveBpm BPM';
+    final source = switch (tempo?.source) {
+      TrackTempoSource.fileTags => 'Datei-Tag',
+      TrackTempoSource.audioAnalysis => 'Audioanalyse',
+      null => null,
+    };
+    final tooltip =
+        _tempoAnalysisError ??
+        (source == null ? 'Tempo wird ermittelt.' : 'BPM aus $source');
+
+    return Tooltip(
+      message: tooltip,
+      child: Semantics(
+        key: const ValueKey('selected-track-tempo-readout'),
+        label:
+            'Geschwindigkeit ${_formatPlaybackRate(_playbackRate)}, $bpmLabel',
+        child: Text(
+          '${_formatPlaybackRate(_playbackRate)} · $bpmLabel',
+          maxLines: 1,
+          style: theme.textTheme.labelSmall?.copyWith(
+            color: theme.colorScheme.onSurfaceVariant,
+            fontFeatures: const [FontFeature.tabularFigures()],
+          ),
+        ),
+      ),
     );
   }
 
