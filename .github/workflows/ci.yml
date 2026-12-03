@@ -117,7 +117,8 @@ jobs:
             --release
             --split-per-abi
           )
-          for attempt in 1 2 3; do
+          retry_delays=(30 60 120 240)
+          for attempt in 1 2 3 4 5; do
             log_file="$(mktemp)"
             if flutter build "${build_args[@]}" 2>&1 | tee "$log_file"; then
               rm "$log_file"
@@ -132,12 +133,12 @@ jobs:
             fi
             rm "$log_file"
 
-            if [[ "$attempt" -eq 3 ]]; then
-              echo "Maven Central kept returning HTTP 429 after 3 build attempts." >&2
+            if [[ "$attempt" -eq 5 ]]; then
+              echo "Maven Central kept returning HTTP 429 after 5 build attempts." >&2
               exit "$build_status"
             fi
 
-            delay=$((attempt * 20))
+            delay="${retry_delays[$((attempt - 1))]}"
             echo "Maven Central rate-limited the build; retrying in ${delay}s." >&2
             sleep "$delay"
           done
