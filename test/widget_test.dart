@@ -134,6 +134,43 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('switches between and restores light and dark themes', (
+    WidgetTester tester,
+  ) async {
+    tester.view.physicalSize = const Size(1024, 768);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(const DanceMusicApp());
+    await tester.tap(find.byKey(const ValueKey('settings-menu')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Ansicht'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Dunkel'));
+    await tester.pumpAndSettle();
+
+    var preferences = await SharedPreferences.getInstance();
+    expect(preferences.getString('appThemeMode'), 'dark');
+    expect(
+      Theme.of(tester.element(find.byType(MusicDashboard))).brightness,
+      Brightness.dark,
+    );
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+    await tester.pumpWidget(const DanceMusicApp());
+    await tester.pumpAndSettle();
+
+    preferences = await SharedPreferences.getInstance();
+    expect(preferences.getString('appThemeMode'), 'dark');
+    expect(
+      Theme.of(tester.element(find.byType(MusicDashboard))).brightness,
+      Brightness.dark,
+    );
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('settings show the dance tempo information dialog', (
     WidgetTester tester,
   ) async {

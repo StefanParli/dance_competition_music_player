@@ -83,8 +83,10 @@ class DanceMusicApp extends StatefulWidget {
 
 class _DanceMusicAppState extends State<DanceMusicApp> {
   static const _fontChoiceKey = 'appFontChoice';
+  static const _themeModeKey = 'appThemeMode';
 
   AppFontChoice _fontChoice = AppFontChoice.sansSerif;
+  ThemeMode _themeMode = ThemeMode.light;
 
   @override
   void initState() {
@@ -99,12 +101,18 @@ class _DanceMusicAppState extends State<DanceMusicApp> {
       (choice) => choice.name == savedChoice,
       orElse: () => AppFontChoice.sansSerif,
     );
-    if (!mounted || fontChoice == _fontChoice) {
+    final savedThemeMode = preferences.getString(_themeModeKey);
+    final themeMode = ThemeMode.values.firstWhere(
+      (mode) => mode.name == savedThemeMode,
+      orElse: () => ThemeMode.light,
+    );
+    if (!mounted || (fontChoice == _fontChoice && themeMode == _themeMode)) {
       return;
     }
 
     setState(() {
       _fontChoice = fontChoice;
+      _themeMode = themeMode;
     });
   }
 
@@ -116,23 +124,45 @@ class _DanceMusicAppState extends State<DanceMusicApp> {
     return preferences.setString(_fontChoiceKey, fontChoice.name);
   }
 
+  Future<bool> _saveThemeMode(ThemeMode themeMode) async {
+    setState(() {
+      _themeMode = themeMode;
+    });
+    final preferences = await SharedPreferences.getInstance();
+    return preferences.setString(_themeModeKey, themeMode.name);
+  }
+
   @override
   Widget build(BuildContext context) {
+    final colorScheme = ColorScheme.fromSeed(
+      seedColor: const Color(0xFF176B61),
+      surface: const Color(0xFFF7F8FA),
+    );
+    final darkColorScheme = ColorScheme.fromSeed(
+      seedColor: const Color(0xFF176B61),
+      brightness: Brightness.dark,
+    );
     return MaterialApp(
       title: 'Dance Competition Music Player',
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
         fontFamily: _fontChoice.fontFamily,
-        colorScheme: ColorScheme.fromSeed(
-          seedColor: const Color(0xFF176B61),
-          surface: const Color(0xFFF7F8FA),
-        ),
+        colorScheme: colorScheme,
         useMaterial3: true,
         scaffoldBackgroundColor: const Color(0xFFF7F8FA),
       ),
+      darkTheme: ThemeData(
+        fontFamily: _fontChoice.fontFamily,
+        colorScheme: darkColorScheme,
+        useMaterial3: true,
+        scaffoldBackgroundColor: darkColorScheme.surface,
+      ),
+      themeMode: _themeMode,
       home: MusicDashboard(
         fontChoice: _fontChoice,
         onFontChoiceChanged: _saveFontChoice,
+        themeMode: _themeMode,
+        onThemeModeChanged: _saveThemeMode,
       ),
     );
   }
@@ -142,11 +172,15 @@ class MusicDashboard extends StatefulWidget {
   const MusicDashboard({
     required this.fontChoice,
     required this.onFontChoiceChanged,
+    required this.themeMode,
+    required this.onThemeModeChanged,
     super.key,
   });
 
   final AppFontChoice fontChoice;
   final Future<bool> Function(AppFontChoice fontChoice) onFontChoiceChanged;
+  final ThemeMode themeMode;
+  final Future<bool> Function(ThemeMode themeMode) onThemeModeChanged;
 
   @override
   State<MusicDashboard> createState() => _MusicDashboardState();
@@ -1383,6 +1417,15 @@ class _MusicDashboardState extends State<MusicDashboard> {
                   density == DashboardDensity.compact ? 'Kompakt' : 'Normal',
                 ),
               ),
+            const Divider(),
+            for (final themeMode in [ThemeMode.light, ThemeMode.dark])
+              MenuItemButton(
+                leadingIcon: widget.themeMode == themeMode
+                    ? const Icon(Icons.check_rounded)
+                    : null,
+                onPressed: () => unawaited(_selectThemeMode(themeMode)),
+                child: Text(themeMode == ThemeMode.light ? 'Hell' : 'Dunkel'),
+              ),
           ],
           child: const Text('Ansicht'),
         ),
@@ -1438,6 +1481,13 @@ class _MusicDashboardState extends State<MusicDashboard> {
     final saved = await widget.onFontChoiceChanged(fontChoice);
     if (!saved && mounted) {
       _showPlayerMessage('Die Schriftart konnte nicht gespeichert werden.');
+    }
+  }
+
+  Future<void> _selectThemeMode(ThemeMode themeMode) async {
+    final saved = await widget.onThemeModeChanged(themeMode);
+    if (!saved && mounted) {
+      _showPlayerMessage('Die Ansicht konnte nicht gespeichert werden.');
     }
   }
 
