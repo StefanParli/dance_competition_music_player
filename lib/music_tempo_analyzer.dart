@@ -24,6 +24,7 @@ class MusicTempoAnalyzer {
   static const _targetSamplesPerSecond = 40;
   static const _maximumWaveformSamples = 36000;
   static const _minimumAnalyzableDurationSeconds = 8;
+  static const _androidAnalysisWindow = Duration(seconds: 12);
 
   Future<TrackTempoAnalysis> analyze(String path) async {
     final file = File(path);
@@ -52,30 +53,57 @@ class MusicTempoAnalyzer {
       );
     }
 
-    final sampleCount = (durationSeconds * _targetSamplesPerSecond)
-        .ceil()
-        .clamp(1, _maximumWaveformSamples)
-        .toInt();
-    final waveform = await AudioDecoder.getWaveform(
-      path,
-      numberOfSamples: sampleCount,
-    );
-    final bpm = estimateBpmFromWaveform(
-      waveform,
-      samplesPerSecond: waveform.length / durationSeconds,
-    );
-    if (bpm == null) {
-      return TrackTempoAnalysis(
-        message: _analysisUnavailableMessage(
-          metadataError,
-          'Kein eindeutiger Beat im Audiosignal gefunden.',
-        ),
-      );
-    }
+    var waveformPath = path;
+    var waveformDurationSeconds = durationSeconds;
+    Directory? sampleDirectory;
+    try {
+      if (Platform.isAndroid && audioInfo.duration > _androidAnalysisWindow) {
+        sampleDirectory = await Directory.systemTemp.createTemp('dance-tempo-');
+        waveformPath = '${sampleDirectory.path}/tempo-sample.m4a';
+        final start = Duration(
+          microseconds:
+              (audioInfo.duration.inMicroseconds -
+                  _androidAnalysisWindow.inMicroseconds) ~/
+              2,
+        );
+        await AudioDecoder.trimAudio(
+          path,
+          waveformPath,
+          start,
+          start + _androidAnalysisWindow,
+        );
+        waveformDurationSeconds =
+            _androidAnalysisWindow.inMicroseconds /
+            Duration.microsecondsPerSecond;
+      }
 
-    return TrackTempoAnalysis(
-      tempo: TrackTempo(bpm: bpm, source: TrackTempoSource.audioAnalysis),
-    );
+      final sampleCount = (waveformDurationSeconds * _targetSamplesPerSecond)
+          .ceil()
+          .clamp(1, _maximumWaveformSamples)
+          .toInt();
+      final waveform = await AudioDecoder.getWaveform(
+        waveformPath,
+        numberOfSamples: sampleCount,
+      );
+      final bpm = estimateBpmFromWaveform(
+        waveform,
+        samplesPerSecond: waveform.length / waveformDurationSeconds,
+      );
+      if (bpm == null) {
+        return TrackTempoAnalysis(
+          message: _analysisUnavailableMessage(
+            metadataError,
+            'Kein eindeutiger Beat im Audiosignal gefunden.',
+          ),
+        );
+      }
+
+      return TrackTempoAnalysis(
+        tempo: TrackTempo(bpm: bpm, source: TrackTempoSource.audioAnalysis),
+      );
+    } finally {
+      await sampleDirectory?.delete(recursive: true);
+    }
   }
 
   double? _readTaggedBpm(File file) {
