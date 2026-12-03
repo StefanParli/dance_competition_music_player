@@ -120,6 +120,10 @@ void main() {
       180,
     );
 
+    await tester.tap(find.byKey(const ValueKey('settings-menu')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Ansicht'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Kompakt'));
     await tester.pumpAndSettle();
 
@@ -127,6 +131,36 @@ void main() {
       tester.getSize(find.byKey(const ValueKey('player-artwork'))).width,
       128,
     );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('settings show the dance tempo information dialog', (
+    WidgetTester tester,
+  ) async {
+    tester.view.physicalSize = const Size(1024, 768);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(const DanceMusicApp());
+    await tester.tap(find.byKey(const ValueKey('settings-menu')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Ansicht'), findsOneWidget);
+    expect(find.text('Schriftart'), findsOneWidget);
+    expect(find.text('TSO-Informationen'), findsOneWidget);
+    expect(find.text('Kompakt'), findsNothing);
+    await tester.tap(find.text('TSO-Informationen'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Geschwindigkeit der einzelnen Tänze'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Geschwindigkeit der einzelnen Tänze'), findsOneWidget);
+    expect(find.text('Standard'), findsOneWidget);
+    expect(find.text('Latein'), findsOneWidget);
+    expect(find.text('Langsamer Walzer'), findsOneWidget);
+    expect(find.text('Jive'), findsOneWidget);
+    expect(find.text('28-30 Takte/Min.'), findsNWidgets(2));
     expect(tester.takeException(), isNull);
   });
 
@@ -141,7 +175,9 @@ void main() {
     await tester.pumpWidget(const DanceMusicApp());
     await tester.pumpAndSettle();
 
-    await tester.tap(find.byKey(const ValueKey('font-family-selector')));
+    await tester.tap(find.byKey(const ValueKey('settings-menu')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Schriftart'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Monospace'));
     await tester.pumpAndSettle();
@@ -173,6 +209,36 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('selects Lobster as the application font', (
+    WidgetTester tester,
+  ) async {
+    tester.view.physicalSize = const Size(1024, 768);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(const DanceMusicApp());
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('settings-menu')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Schriftart'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Lobster'));
+    await tester.pumpAndSettle();
+
+    final preferences = await SharedPreferences.getInstance();
+    expect(preferences.getString('appFontChoice'), 'lobster');
+    expect(
+      Theme.of(tester.element(find.byType(MusicDashboard)))
+          .textTheme
+          .bodyMedium!
+          .fontFamily,
+      'Lobster',
+    );
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('tempo mode changes the playback rate and resets to normal', (
     WidgetTester tester,
   ) async {
@@ -182,7 +248,7 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
 
     await tester.pumpWidget(const DanceMusicApp());
-    await tester.tap(find.text('Tempo'));
+    await tester.tap(find.text('Training'));
     await tester.pumpAndSettle();
 
     expect(find.text('Liedtempo'), findsOneWidget);
@@ -224,7 +290,7 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
 
     await tester.pumpWidget(const DanceMusicApp());
-    await tester.tap(find.text('Tempo'));
+    await tester.tap(find.text('Training'));
     await tester.pumpAndSettle();
 
     expect(find.byKey(const ValueKey('playback-speed-slider')), findsOneWidget);

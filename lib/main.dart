@@ -13,7 +13,7 @@ import 'music_tempo_analyzer.dart';
 
 enum PlaybackMode { playNext, singleTrack, repeatCurrent }
 
-enum DashboardViewMode { player, competition, speed }
+enum DashboardViewMode { player, competition, training }
 
 enum DashboardDensity { normal, compact }
 
@@ -30,7 +30,8 @@ enum CompetitionTimerStatus {
 enum AppFontChoice {
   sansSerif('Sans Serif', 'sans-serif'),
   serif('Serif', 'serif'),
-  monospace('Monospace', 'monospace');
+  monospace('Monospace', 'monospace'),
+  lobster('Lobster', 'Lobster');
 
   const AppFontChoice(this.label, this.fontFamily);
 
@@ -1287,8 +1288,7 @@ class _MusicDashboardState extends State<MusicDashboard> {
               spacing: 4,
               children: [
                 if (_selectedTrack != null) _buildTempoReadout(),
-                _buildFontSelector(),
-                _buildDensitySelector(),
+                _buildSettingsMenu(),
               ],
             ),
           ),
@@ -1304,9 +1304,7 @@ class _MusicDashboardState extends State<MusicDashboard> {
           _buildTempoReadout(),
           const SizedBox(width: 8),
         ],
-        _buildFontSelector(),
-        const SizedBox(width: 8),
-        _buildDensitySelector(),
+        _buildSettingsMenu(),
       ],
     );
   }
@@ -1318,10 +1316,10 @@ class _MusicDashboardState extends State<MusicDashboard> {
         ? null
         : (tempo.bpm * _playbackRate).round();
     final bpmLabel = _isAnalyzingTempo
-        ? '… BPM'
+        ? '… TPM'
         : effectiveBpm == null
-        ? '— BPM'
-        : '$effectiveBpm BPM';
+        ? '— TPM'
+        : '$effectiveBpm TPM';
     final source = switch (tempo?.source) {
       TrackTempoSource.fileTags => 'Datei-Tag',
       TrackTempoSource.audioAnalysis => 'Audioanalyse',
@@ -1329,16 +1327,17 @@ class _MusicDashboardState extends State<MusicDashboard> {
     };
     final tooltip =
         _tempoAnalysisError ??
-        (source == null ? 'Tempo wird ermittelt.' : 'BPM aus $source');
+        (source == null
+            ? 'Takte pro Minute werden ermittelt.'
+            : 'TPM aus $source');
 
     return Tooltip(
       message: tooltip,
       child: Semantics(
         key: const ValueKey('selected-track-tempo-readout'),
-        label:
-            'Geschwindigkeit ${_formatPlaybackRate(_playbackRate)}, $bpmLabel',
+        label: bpmLabel,
         child: Text(
-          '${_formatPlaybackRate(_playbackRate)} · $bpmLabel',
+          bpmLabel,
           maxLines: 1,
           style: theme.textTheme.labelSmall?.copyWith(
             color: theme.colorScheme.onSurfaceVariant,
@@ -1362,57 +1361,76 @@ class _MusicDashboardState extends State<MusicDashboard> {
     );
   }
 
-  Widget _buildDensitySelector() {
-    return SegmentedButton<DashboardDensity>(
-      key: const ValueKey('dashboard-density-selector'),
-      segments: const [
-        ButtonSegment(
-          value: DashboardDensity.normal,
-          label: Text('Normal'),
-          icon: Icon(Icons.view_agenda_outlined),
-        ),
-        ButtonSegment(
-          value: DashboardDensity.compact,
-          label: Text('Kompakt'),
-          icon: Icon(Icons.view_compact_alt_outlined),
-        ),
-      ],
-      selected: {_dashboardDensity},
-      onSelectionChanged: (selection) {
-        setState(() {
-          _dashboardDensity = selection.first;
-        });
-      },
-    );
-  }
-
-  Widget _buildFontSelector() {
-    return PopupMenuButton<AppFontChoice>(
-      key: const ValueKey('font-family-selector'),
-      tooltip: 'Schriftart auswählen',
-      initialValue: widget.fontChoice,
-      onSelected: (fontChoice) => unawaited(_selectFontChoice(fontChoice)),
-      itemBuilder: (context) => [
-        for (final fontChoice in AppFontChoice.values)
-          PopupMenuItem(
-            value: fontChoice,
-            child: Row(
-              children: [
-                SizedBox(
-                  width: 24,
-                  child: widget.fontChoice == fontChoice
-                      ? const Icon(Icons.check_rounded)
-                      : null,
+  Widget _buildSettingsMenu() {
+    return MenuAnchor(
+      menuChildren: [
+        SubmenuButton(
+          menuChildren: [
+            for (final density in [
+              DashboardDensity.compact,
+              DashboardDensity.normal,
+            ])
+              MenuItemButton(
+                leadingIcon: _dashboardDensity == density
+                    ? const Icon(Icons.check_rounded)
+                    : null,
+                onPressed: () {
+                  setState(() {
+                    _dashboardDensity = density;
+                  });
+                },
+                child: Text(
+                  density == DashboardDensity.compact ? 'Kompakt' : 'Normal',
                 ),
-                Text(
+              ),
+          ],
+          child: const Text('Ansicht'),
+        ),
+        SubmenuButton(
+          menuChildren: [
+            for (final fontChoice in [
+              AppFontChoice.lobster,
+              AppFontChoice.serif,
+              AppFontChoice.sansSerif,
+              AppFontChoice.monospace,
+            ])
+              MenuItemButton(
+                leadingIcon: widget.fontChoice == fontChoice
+                    ? const Icon(Icons.check_rounded)
+                    : null,
+                onPressed: () => unawaited(_selectFontChoice(fontChoice)),
+                child: Text(
                   fontChoice.label,
                   style: TextStyle(fontFamily: fontChoice.fontFamily),
                 ),
-              ],
+              ),
+          ],
+          child: const Text('Schriftart'),
+        ),
+        SubmenuButton(
+          menuChildren: [
+            MenuItemButton(
+              onPressed: () => unawaited(_showDanceTempos()),
+              child: const Text('Geschwindigkeit der einzelnen Tänze'),
             ),
-          ),
+          ],
+          child: const Text('TSO-Informationen'),
+        ),
       ],
-      icon: const Icon(Icons.text_fields_rounded),
+      builder: (context, controller, child) => IconButton(
+        key: const ValueKey('settings-menu'),
+        tooltip: 'Einstellungen',
+        onPressed: () =>
+            controller.isOpen ? controller.close() : controller.open(),
+        icon: const Icon(Icons.settings_rounded),
+      ),
+    );
+  }
+
+  Future<void> _showDanceTempos() async {
+    await showDialog<void>(
+      context: context,
+      builder: (context) => const _DanceTempoDialog(),
     );
   }
 
@@ -1438,8 +1456,8 @@ class _MusicDashboardState extends State<MusicDashboard> {
           icon: showIcons ? const Icon(Icons.emoji_events_outlined) : null,
         ),
         ButtonSegment(
-          value: DashboardViewMode.speed,
-          label: Text('Tempo'),
+          value: DashboardViewMode.training,
+          label: Text('Training'),
           icon: showIcons ? const Icon(Icons.speed_rounded) : null,
         ),
       ],
@@ -1459,7 +1477,7 @@ class _MusicDashboardState extends State<MusicDashboard> {
       DashboardViewMode.competition => _buildCompetitionModeContent(
         compact: compact,
       ),
-      DashboardViewMode.speed => _buildSpeedModeContent(compact: compact),
+      DashboardViewMode.training => _buildSpeedModeContent(compact: compact),
     };
   }
 
@@ -1564,6 +1582,89 @@ class _MusicDashboardState extends State<MusicDashboard> {
       onSeekPreview: _previewSeek,
       onSeek: _seekTo,
       onVolumeChanged: _setPlayerVolume,
+    );
+  }
+}
+
+class _DanceTempoDialog extends StatelessWidget {
+  const _DanceTempoDialog();
+
+  static const _standardTempos = [
+    ('Langsamer Walzer', '28-30'),
+    ('Tango', '31-33'),
+    ('Wiener Walzer', '58-60'),
+    ('Slowfox', '28-30'),
+    ('Quickstep', '50-52'),
+  ];
+
+  static const _latinTempos = [
+    ('Samba', '50-52'),
+    ('Cha-Cha-Cha', '30-32'),
+    ('Rumba', '25-27'),
+    ('Paso Doble', '60-62'),
+    ('Jive', '42-44'),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Geschwindigkeit der einzelnen Tänze'),
+      content: SizedBox(
+        width: 360,
+        child: SingleChildScrollView(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                'Allgemeine Turnier-Richtwerte in Takten pro Minute '
+                '(nicht klassenabhängig).',
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+              const SizedBox(height: 16),
+              _buildTempoSection(context, 'Standard', _standardTempos),
+              const SizedBox(height: 12),
+              _buildTempoSection(context, 'Latein', _latinTempos),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Schließen'),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildTempoSection(
+    BuildContext context,
+    String title,
+    List<(String, String)> tempos,
+  ) {
+    final theme = Theme.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(title, style: theme.textTheme.titleSmall),
+        const Divider(height: 12),
+        for (final (dance, tempo) in tempos)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 4),
+            child: Row(
+              children: [
+                Expanded(child: Text(dance)),
+                Text(
+                  '$tempo Takte/Min.',
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ],
+            ),
+          ),
+      ],
     );
   }
 }
@@ -2112,8 +2213,7 @@ class PlayerPanel extends StatelessWidget {
               min: 0,
               max: _maximumPlayerVolumeDisplayPercent.toDouble(),
               divisions: _maximumPlayerVolumeDisplayPercent,
-              label:
-                  '${_playerVolumeDisplayPercent(playerVolumePercent)} %',
+              label: '${_playerVolumeDisplayPercent(playerVolumePercent)} %',
               onChanged: canAdjustVolume && !isPreparing
                   ? (value) =>
                         onVolumeChanged(_playerVolumePercentFromDisplay(value))
