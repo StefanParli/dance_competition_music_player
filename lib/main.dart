@@ -1316,10 +1316,10 @@ class _MusicDashboardState extends State<MusicDashboard> {
         ? null
         : (tempo.bpm * _playbackRate).round();
     final bpmLabel = _isAnalyzingTempo
-        ? '… TPM'
+        ? '… BPM'
         : effectiveBpm == null
-        ? '— TPM'
-        : '$effectiveBpm TPM';
+        ? '— BPM'
+        : '$effectiveBpm BPM';
     final source = switch (tempo?.source) {
       TrackTempoSource.fileTags => 'Datei-Tag',
       TrackTempoSource.audioAnalysis => 'Audioanalyse',
@@ -1328,8 +1328,8 @@ class _MusicDashboardState extends State<MusicDashboard> {
     final tooltip =
         _tempoAnalysisError ??
         (source == null
-            ? 'Takte pro Minute werden ermittelt.'
-            : 'TPM aus $source');
+            ? 'Schläge pro Minute werden ermittelt.'
+            : 'BPM aus $source');
 
     return Tooltip(
       message: tooltip,
@@ -2155,15 +2155,6 @@ class PlayerPanel extends StatelessWidget {
                           ? theme.textTheme.titleLarge
                           : theme.textTheme.headlineSmall)
                       ?.copyWith(fontWeight: FontWeight.w700),
-            ),
-            SizedBox(height: dense ? 4 : 8),
-            Text(
-              track?.relativePath ?? 'Wähle einen Titel aus der Liste.',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: theme.textTheme.bodyLarge?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
-              ),
             ),
             SizedBox(height: dense ? 8 : 16),
             Slider(
