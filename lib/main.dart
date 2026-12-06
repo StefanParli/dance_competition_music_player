@@ -9,6 +9,7 @@ import 'package:saf/saf.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'music_library.dart';
+import 'music_loudness_analyzer.dart';
 import 'music_tempo_analyzer.dart';
 
 enum PlaybackMode { playNext, singleTrack, repeatCurrent }
@@ -37,6 +38,18 @@ enum AppFontChoice {
 
   final String label;
   final String fontFamily;
+}
+
+enum AppFontScale {
+  small('Klein', 0.85),
+  normal('Normal', 1.0),
+  large('Groß', 1.15),
+  extraLarge('Sehr groß', 1.30);
+
+  const AppFontScale(this.label, this.factor);
+
+  final String label;
+  final double factor;
 }
 
 const _maximumPlayerVolumePercent = 70;
@@ -83,10 +96,14 @@ class DanceMusicApp extends StatefulWidget {
 
 class _DanceMusicAppState extends State<DanceMusicApp> {
   static const _fontChoiceKey = 'appFontChoice';
+  static const _fontScaleKey = 'appFontScale';
   static const _themeModeKey = 'appThemeMode';
+  static const _volumeNormalizationKey = 'volumeNormalizationEnabled';
 
   AppFontChoice _fontChoice = AppFontChoice.sansSerif;
+  AppFontScale _fontScale = AppFontScale.normal;
   ThemeMode _themeMode = ThemeMode.light;
+  bool _volumeNormalizationEnabled = false;
 
   @override
   void initState() {
@@ -101,18 +118,31 @@ class _DanceMusicAppState extends State<DanceMusicApp> {
       (choice) => choice.name == savedChoice,
       orElse: () => AppFontChoice.sansSerif,
     );
+    final savedFontScale = preferences.getString(_fontScaleKey);
+    final fontScale = AppFontScale.values.firstWhere(
+      (scale) => scale.name == savedFontScale,
+      orElse: () => AppFontScale.normal,
+    );
     final savedThemeMode = preferences.getString(_themeModeKey);
     final themeMode = ThemeMode.values.firstWhere(
       (mode) => mode.name == savedThemeMode,
       orElse: () => ThemeMode.light,
     );
-    if (!mounted || (fontChoice == _fontChoice && themeMode == _themeMode)) {
+    final volumeNormalizationEnabled =
+        preferences.getBool(_volumeNormalizationKey) ?? false;
+    if (!mounted ||
+        (fontChoice == _fontChoice &&
+            fontScale == _fontScale &&
+            themeMode == _themeMode &&
+            volumeNormalizationEnabled == _volumeNormalizationEnabled)) {
       return;
     }
 
     setState(() {
       _fontChoice = fontChoice;
+      _fontScale = fontScale;
       _themeMode = themeMode;
+      _volumeNormalizationEnabled = volumeNormalizationEnabled;
     });
   }
 
@@ -124,12 +154,28 @@ class _DanceMusicAppState extends State<DanceMusicApp> {
     return preferences.setString(_fontChoiceKey, fontChoice.name);
   }
 
+  Future<bool> _saveFontScale(AppFontScale fontScale) async {
+    setState(() {
+      _fontScale = fontScale;
+    });
+    final preferences = await SharedPreferences.getInstance();
+    return preferences.setString(_fontScaleKey, fontScale.name);
+  }
+
   Future<bool> _saveThemeMode(ThemeMode themeMode) async {
     setState(() {
       _themeMode = themeMode;
     });
     final preferences = await SharedPreferences.getInstance();
     return preferences.setString(_themeModeKey, themeMode.name);
+  }
+
+  Future<bool> _saveVolumeNormalization(bool enabled) async {
+    setState(() {
+      _volumeNormalizationEnabled = enabled;
+    });
+    final preferences = await SharedPreferences.getInstance();
+    return preferences.setBool(_volumeNormalizationKey, enabled);
   }
 
   @override
@@ -142,27 +188,38 @@ class _DanceMusicAppState extends State<DanceMusicApp> {
       seedColor: const Color(0xFF176B61),
       brightness: Brightness.dark,
     );
+    final lightTheme = ThemeData(
+      fontFamily: _fontChoice.fontFamily,
+      colorScheme: colorScheme,
+      useMaterial3: true,
+      scaffoldBackgroundColor: const Color(0xFFF7F8FA),
+    );
+    final darkTheme = ThemeData(
+      fontFamily: _fontChoice.fontFamily,
+      colorScheme: darkColorScheme,
+      useMaterial3: true,
+      scaffoldBackgroundColor: darkColorScheme.surface,
+    );
     return MaterialApp(
       title: 'Dance Competition Music Player',
       debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        fontFamily: _fontChoice.fontFamily,
-        colorScheme: colorScheme,
-        useMaterial3: true,
-        scaffoldBackgroundColor: const Color(0xFFF7F8FA),
-      ),
-      darkTheme: ThemeData(
-        fontFamily: _fontChoice.fontFamily,
-        colorScheme: darkColorScheme,
-        useMaterial3: true,
-        scaffoldBackgroundColor: darkColorScheme.surface,
-      ),
+      theme: lightTheme,
+      darkTheme: darkTheme,
       themeMode: _themeMode,
+      builder: (context, child) => MediaQuery(
+        data: MediaQuery.of(context)
+            .copyWith(textScaler: TextScaler.linear(_fontScale.factor)),
+        child: child!,
+      ),
       home: MusicDashboard(
         fontChoice: _fontChoice,
         onFontChoiceChanged: _saveFontChoice,
+        fontScale: _fontScale,
+        onFontScaleChanged: _saveFontScale,
         themeMode: _themeMode,
         onThemeModeChanged: _saveThemeMode,
+        volumeNormalizationEnabled: _volumeNormalizationEnabled,
+        onVolumeNormalizationChanged: _saveVolumeNormalization,
       ),
     );
   }
@@ -172,15 +229,23 @@ class MusicDashboard extends StatefulWidget {
   const MusicDashboard({
     required this.fontChoice,
     required this.onFontChoiceChanged,
+    required this.fontScale,
+    required this.onFontScaleChanged,
     required this.themeMode,
     required this.onThemeModeChanged,
+    required this.volumeNormalizationEnabled,
+    required this.onVolumeNormalizationChanged,
     super.key,
   });
 
   final AppFontChoice fontChoice;
   final Future<bool> Function(AppFontChoice fontChoice) onFontChoiceChanged;
+  final AppFontScale fontScale;
+  final Future<bool> Function(AppFontScale fontScale) onFontScaleChanged;
   final ThemeMode themeMode;
   final Future<bool> Function(ThemeMode themeMode) onThemeModeChanged;
+  final bool volumeNormalizationEnabled;
+  final Future<bool> Function(bool enabled) onVolumeNormalizationChanged;
 
   @override
   State<MusicDashboard> createState() => _MusicDashboardState();
@@ -194,6 +259,7 @@ class _MusicDashboardState extends State<MusicDashboard> {
 
   final _scaffoldKey = GlobalKey<ScaffoldState>();
   final _library = MusicLibraryService();
+  final _loudnessAnalyzer = MusicLoudnessAnalyzer();
   final _tempoAnalyzer = MusicTempoAnalyzer();
   final _playlistSearchController = TextEditingController();
 
@@ -210,9 +276,11 @@ class _MusicDashboardState extends State<MusicDashboard> {
   MusicTrack? _selectedTrack;
   MusicTrack? _playingTrack;
   final Map<String, TrackTempoAnalysis> _tempoCache = {};
+  final Map<String, double> _loudnessGainCache = {};
   TrackTempoAnalysis? _selectedTrackTempo;
   String? _tempoAnalysisError;
   int _tempoAnalysisRequestId = 0;
+  int _loudnessAnalysisRequestId = 0;
   bool _isAnalyzingTempo = false;
   bool _includeSubfolders = true;
   bool _isScanning = false;
@@ -235,7 +303,7 @@ class _MusicDashboardState extends State<MusicDashboard> {
   bool _isCustomDurationValid = true;
   Duration _fadeOutDuration = const Duration(seconds: 5);
   int _playerVolumePercent = _maximumPlayerVolumePercent;
-  int _volumeBoostPercent = 0;
+  int _volumeBoostPercent = _maximumVolumeBoostPercent;
   double _playbackRate = 1;
   double _fadeOutVolume = 1;
   Timer? _competitionTimer;
@@ -244,6 +312,7 @@ class _MusicDashboardState extends State<MusicDashboard> {
   Timer? _fadeOutTimer;
   Duration _position = Duration.zero;
   Duration? _duration;
+  double _loudnessGain = 1;
 
   @override
   void initState() {
@@ -503,6 +572,62 @@ class _MusicDashboardState extends State<MusicDashboard> {
     unawaited(_analyzeTrackTempo(track, requestId));
   }
 
+  Future<void> _loadLoudnessGain(
+    MusicTrack track,
+    String path, {
+    required bool enabled,
+  }) async {
+    final requestId = ++_loudnessAnalysisRequestId;
+    if (!enabled) {
+      if (mounted) {
+        setState(() {
+          _loudnessGain = 1;
+        });
+      }
+      return;
+    }
+
+    final cachedGain = _loudnessGainCache[track.id];
+    if (cachedGain != null) {
+      if (mounted && _playingTrack?.id == track.id) {
+        setState(() {
+          _loudnessGain = cachedGain;
+        });
+      }
+      return;
+    }
+
+    var gain = 1.0;
+    try {
+      gain = await _loudnessAnalyzer.analyze(path);
+      _loudnessGainCache[track.id] = gain;
+    } on AudioConversionException catch (error) {
+      _showPlayerMessage(
+        'Lautstärkeausgleich für diesen Titel nicht verfügbar: '
+        '${error.message}',
+      );
+    } on FileSystemException catch (error) {
+      _showPlayerMessage(
+        'Lautstärkeausgleich für diesen Titel nicht verfügbar: '
+        '${error.message}',
+      );
+    } on PlatformException catch (error) {
+      _showPlayerMessage(
+        'Lautstärkeausgleich für diesen Titel nicht verfügbar: '
+        '${error.message ?? error.code}',
+      );
+    }
+
+    if (!mounted ||
+        requestId != _loudnessAnalysisRequestId ||
+        _playingTrack?.id != track.id) {
+      return;
+    }
+    setState(() {
+      _loudnessGain = gain;
+    });
+  }
+
   Future<void> _analyzeTrackTempo(MusicTrack track, int requestId) async {
     PreparedAudioTrack? preparedTrack;
     TrackTempoAnalysis? analysis;
@@ -673,10 +798,18 @@ class _MusicDashboardState extends State<MusicDashboard> {
         _isPaused = false;
       });
       _loadSelectedTrackTempo(track);
+      await _loadLoudnessGain(
+        track,
+        preparedTrack.path,
+        enabled: widget.volumeNormalizationEnabled,
+      );
+      if (!mounted || requestId != _playbackRequestId) {
+        return;
+      }
 
       await player.play(
         DeviceFileSource(preparedTrack.path),
-        volume: _currentPlaybackVolume,
+        volume: _effectivePlaybackVolume(_currentPlaybackVolume),
       );
       if (_playbackRate != 1) {
         await _applyPlaybackRate(_playbackRate);
@@ -908,6 +1041,9 @@ class _MusicDashboardState extends State<MusicDashboard> {
   bool get _canPlayPrevious => _selectedTrackIndex > 0;
 
   double get _normalPlaybackVolume => _playerVolumePercent / 100;
+
+  double _effectivePlaybackVolume(double volume) =>
+      (volume * _loudnessGain).clamp(0, 1).toDouble();
 
   bool get _isCompetitionTimerActive =>
       _competitionTimerStatus == CompetitionTimerStatus.running ||
@@ -1193,7 +1329,7 @@ class _MusicDashboardState extends State<MusicDashboard> {
     }
 
     try {
-      await player.setVolume(volume.clamp(0, 1).toDouble());
+      await player.setVolume(_effectivePlaybackVolume(volume));
     } on PlatformException catch (error) {
       _showPlaybackError(error.message ?? error.code);
     }
@@ -1431,24 +1567,53 @@ class _MusicDashboardState extends State<MusicDashboard> {
         ),
         SubmenuButton(
           menuChildren: [
-            for (final fontChoice in [
-              AppFontChoice.lobster,
-              AppFontChoice.serif,
-              AppFontChoice.sansSerif,
-              AppFontChoice.monospace,
-            ])
-              MenuItemButton(
-                leadingIcon: widget.fontChoice == fontChoice
-                    ? const Icon(Icons.check_rounded)
-                    : null,
-                onPressed: () => unawaited(_selectFontChoice(fontChoice)),
-                child: Text(
-                  fontChoice.label,
-                  style: TextStyle(fontFamily: fontChoice.fontFamily),
-                ),
-              ),
+            CheckboxMenuButton(
+              value: widget.volumeNormalizationEnabled,
+              onChanged: (enabled) =>
+                  unawaited(_selectVolumeNormalization(enabled ?? false)),
+              child: const Text('Lautstärkeausgleich'),
+            ),
           ],
-          child: const Text('Schriftart'),
+          child: const Text('Wiedergabe'),
+        ),
+        SubmenuButton(
+          menuChildren: [
+            SubmenuButton(
+              menuChildren: [
+                for (final fontChoice in [
+                  AppFontChoice.lobster,
+                  AppFontChoice.serif,
+                  AppFontChoice.sansSerif,
+                  AppFontChoice.monospace,
+                ])
+                  MenuItemButton(
+                    leadingIcon: widget.fontChoice == fontChoice
+                        ? const Icon(Icons.check_rounded)
+                        : null,
+                    onPressed: () => unawaited(_selectFontChoice(fontChoice)),
+                    child: Text(
+                      fontChoice.label,
+                      style: TextStyle(fontFamily: fontChoice.fontFamily),
+                    ),
+                  ),
+              ],
+              child: const Text('Schriftart'),
+            ),
+            SubmenuButton(
+              menuChildren: [
+                for (final fontScale in AppFontScale.values)
+                  MenuItemButton(
+                    leadingIcon: widget.fontScale == fontScale
+                        ? const Icon(Icons.check_rounded)
+                        : null,
+                    onPressed: () => unawaited(_selectFontScale(fontScale)),
+                    child: Text(fontScale.label),
+                  ),
+              ],
+              child: const Text('Schriftgröße'),
+            ),
+          ],
+          child: const Text('Schrift'),
         ),
         SubmenuButton(
           menuChildren: [
@@ -1484,10 +1649,44 @@ class _MusicDashboardState extends State<MusicDashboard> {
     }
   }
 
+  Future<void> _selectFontScale(AppFontScale fontScale) async {
+    final saved = await widget.onFontScaleChanged(fontScale);
+    if (!saved && mounted) {
+      _showPlayerMessage('Die Schriftgröße konnte nicht gespeichert werden.');
+    }
+  }
+
   Future<void> _selectThemeMode(ThemeMode themeMode) async {
     final saved = await widget.onThemeModeChanged(themeMode);
     if (!saved && mounted) {
       _showPlayerMessage('Die Ansicht konnte nicht gespeichert werden.');
+    }
+  }
+
+  Future<void> _selectVolumeNormalization(bool enabled) async {
+    final saved = await widget.onVolumeNormalizationChanged(enabled);
+    if (!saved && mounted) {
+      _showPlayerMessage(
+        'Der Lautstärkeausgleich konnte nicht gespeichert werden.',
+      );
+    }
+
+    if (!enabled) {
+      ++_loudnessAnalysisRequestId;
+      if (mounted) {
+        setState(() {
+          _loudnessGain = 1;
+        });
+      }
+      await _applyPlaybackVolume(_currentPlaybackVolume);
+      return;
+    }
+
+    final track = _playingTrack;
+    final preparedTrack = _preparedAudioTrack;
+    if (track != null && preparedTrack != null) {
+      await _loadLoudnessGain(track, preparedTrack.path, enabled: enabled);
+      await _applyPlaybackVolume(_currentPlaybackVolume);
     }
   }
 
@@ -2048,6 +2247,7 @@ class _FolderTreeNode extends StatelessWidget {
     required this.onTrackLongPressed,
     this.dense = false,
     this.isRoot = false,
+    this.depth = 0,
   });
 
   final MusicFolder folder;
@@ -2056,6 +2256,7 @@ class _FolderTreeNode extends StatelessWidget {
   final ValueChanged<MusicTrack> onTrackLongPressed;
   final bool dense;
   final bool isRoot;
+  final int depth;
 
   @override
   Widget build(BuildContext context) {
@@ -2067,6 +2268,7 @@ class _FolderTreeNode extends StatelessWidget {
       ),
       initiallyExpanded: isRoot,
       dense: dense,
+      tilePadding: EdgeInsets.only(left: 16 + depth * 24, right: 16),
       leading: const Icon(Icons.folder_outlined),
       title: Text(folder.name, maxLines: 1, overflow: TextOverflow.ellipsis),
       subtitle: Text('${folder.trackCount} Titel'),
@@ -2078,12 +2280,13 @@ class _FolderTreeNode extends StatelessWidget {
             onTrackSelected: onTrackSelected,
             onTrackLongPressed: onTrackLongPressed,
             dense: dense,
+            depth: depth + 1,
           ),
         for (final track in folder.tracks)
           ListTile(
             dense: dense,
             selected: track.id == selectedTrack?.id,
-            contentPadding: const EdgeInsets.only(left: 24, right: 12),
+            contentPadding: EdgeInsets.only(left: 24 + depth * 24, right: 12),
             leading: Icon(
               track.id == selectedTrack?.id
                   ? Icons.equalizer_rounded
@@ -2668,14 +2871,15 @@ class _CompetitionPanel extends StatelessWidget {
                 key: const ValueKey('custom-competition-duration-field'),
                 initialValue: customDurationText,
                 enabled: canEditSettings,
-                keyboardType: TextInputType.datetime,
+                keyboardType: TextInputType.number,
+                inputFormatters: [_CompetitionDurationInputFormatter()],
                 onChanged: onCustomDurationChanged,
                 decoration: InputDecoration(
-                  labelText: 'Freie Zeit (Minuten:Sekunden)',
-                  hintText: '1:30',
+                  labelText: 'Freie Zeit (MMSS)',
+                  hintText: '0123 → 01:23',
                   errorText: isCustomDurationValid
                       ? null
-                      : 'Zeitformat z. B. 1:30 verwenden',
+                      : 'MMSS oder MM:SS eingeben',
                 ),
               ),
             SizedBox(height: dense ? 10 : 16),
@@ -2731,6 +2935,43 @@ class _CompetitionPanel extends StatelessWidget {
     final minutes = time.inMinutes;
     final seconds = time.inSeconds.remainder(60).toString().padLeft(2, '0');
     return '$minutes:$seconds';
+  }
+}
+
+class _CompetitionDurationInputFormatter extends TextInputFormatter {
+  @override
+  TextEditingValue formatEditUpdate(
+    TextEditingValue oldValue,
+    TextEditingValue newValue,
+  ) {
+    final digits = newValue.text.replaceAll(RegExp(r'\D'), '');
+    final limitedDigits = digits.length > 4 ? digits.substring(0, 4) : digits;
+    final formattedText = limitedDigits.length > 2
+        ? '${limitedDigits.substring(0, 2)}:${limitedDigits.substring(2)}'
+        : limitedDigits;
+
+    int formattedOffset(int offset) {
+      final digitsBeforeOffset = newValue.text
+          .substring(0, offset.clamp(0, newValue.text.length))
+          .replaceAll(RegExp(r'\D'), '')
+          .length
+          .clamp(0, limitedDigits.length);
+      if (digitsBeforeOffset > 2) {
+        return digitsBeforeOffset + 1;
+      }
+      return digitsBeforeOffset;
+    }
+
+    final selection = newValue.selection;
+    return TextEditingValue(
+      text: formattedText,
+      selection: TextSelection(
+        baseOffset: formattedOffset(selection.baseOffset),
+        extentOffset: formattedOffset(selection.extentOffset),
+        affinity: selection.affinity,
+        isDirectional: selection.isDirectional,
+      ),
+    );
   }
 }
 

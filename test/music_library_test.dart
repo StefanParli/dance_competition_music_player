@@ -1,8 +1,54 @@
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:saf/saf.dart';
 
 import 'package:dance_competition_music_player/music_library.dart';
+
+class _CopyingSaf extends Saf {
+  _CopyingSaf(this.bytes);
+
+  final Uint8List bytes;
+  String? copiedUri;
+  String? destinationPath;
+
+  @override
+  Future<void> copyToLocalFile(
+    String srcUri,
+    String destPath, {
+    SafProgressCallback? onProgress,
+  }) async {
+    copiedUri = srcUri;
+    destinationPath = destPath;
+    await File(destPath).writeAsBytes(bytes);
+  }
+}
+
+Uint8List _emptyWaveFile() {
+  final bytes = Uint8List(44);
+  final data = ByteData.sublistView(bytes);
+
+  void writeTag(int offset, String tag) {
+    bytes.setRange(offset, offset + tag.length, tag.codeUnits);
+  }
+
+  writeTag(0, 'RIFF');
+  data.setUint32(4, 36, Endian.little);
+  writeTag(8, 'WAVE');
+  writeTag(12, 'fmt ');
+  data.setUint32(16, 16, Endian.little);
+  data.setUint16(20, 1, Endian.little);
+  data.setUint16(22, 1, Endian.little);
+  data.setUint32(24, 8000, Endian.little);
+  data.setUint32(28, 8000, Endian.little);
+  data.setUint16(32, 1, Endian.little);
+  data.setUint16(34, 8, Endian.little);
+  writeTag(36, 'data');
+  data.setUint32(40, 0, Endian.little);
+
+  return bytes;
+}
 
 void main() {
   late Directory musicDirectory;
@@ -74,6 +120,27 @@ void main() {
       await preparedTrack.dispose();
     },
   );
+
+  test('reads SAF metadata from a temporary local copy', () async {
+    final saf = _CopyingSaf(_emptyWaveFile());
+    final androidLibrary = MusicLibraryService(saf: saf);
+    final track = MusicTrack.android(
+      const SafDocumentFile(
+        uri: 'content://music/track',
+        name: 'track.mp3',
+        isDir: false,
+        length: 44,
+        lastModified: 0,
+      ),
+      'track.mp3',
+    );
+
+    final details = await androidLibrary.readTrackDetails(track);
+
+    expect(saf.copiedUri, 'content://music/track');
+    expect(details.sizeBytes, 44);
+    expect(await File(saf.destinationPath!).exists(), isFalse);
+  });
 
   test('limits a playback queue to a folder subtree', () {
     final folder = MusicFolder(

@@ -301,27 +301,16 @@ class MusicLibraryService {
   }
 
   Future<MusicTrackDetails> readTrackDetails(MusicTrack track) async {
-    final contentUri = track.contentUri;
-    if (contentUri != null) {
-      return _saf.withFileDescriptor(contentUri, 'r', (descriptor) async {
-        final file = File(descriptor.path);
-        return MusicTrackDetails(
-          metadata: readMetadata(file, getImage: false),
-          sizeBytes: track.sizeBytes ?? await file.length(),
-        );
-      });
+    final preparedTrack = await prepareTrackForPlayback(track);
+    try {
+      final file = File(preparedTrack.path);
+      return MusicTrackDetails(
+        metadata: readMetadata(file, getImage: false),
+        sizeBytes: track.sizeBytes ?? await file.length(),
+      );
+    } finally {
+      await preparedTrack.dispose();
     }
-
-    final localPath = track.localPath;
-    if (localPath == null) {
-      throw StateError('Der Musiktitel enthält keinen gültigen Dateipfad.');
-    }
-
-    final file = File(localPath);
-    return MusicTrackDetails(
-      metadata: readMetadata(file, getImage: false),
-      sizeBytes: await file.length(),
-    );
   }
 
   Future<PreparedAudioTrack> prepareTrackForPlayback(MusicTrack track) async {

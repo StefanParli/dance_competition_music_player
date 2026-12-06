@@ -10,6 +10,7 @@ Flutter-App zur Musiksteuerung bei Tanzwettbewerben.
 - Audiodateien wiedergeben, pausieren und stoppen
 - Zum vorherigen oder nächsten Titel navigieren
 - Wiedergabemodus wählen: nächster Titel, einzelner Titel oder Titel wiederholen
+- Optionalen Lautstärkeausgleich bei der Wiedergabe aktivieren
 - Automatisches und manuelles Weiterschalten bleibt im Ordner-Unterbaum des Titels
 - Aktuelle Position und Titeldauer anzeigen
 - Android-Dateien bei Bedarf vor der Wiedergabe lokal bereitstellen
@@ -62,10 +63,47 @@ Veröffentlichte Builds findest du unter
   meisten aktuellen Geräte ist `android-arm64-v8a` die richtige Variante;
   ältere 32-Bit-Geräte benötigen `android-armeabi-v7a`.
 
-Die APKs sind derzeit mit dem Android-Debug-Schlüssel signiert. Sie lassen sich
-installieren, aber eine neue Release-Version kann nicht als Update über eine
-zuvor installierte CI-Version installiert werden; dafür wäre ein dauerhafter
-Release-Schlüssel nötig.
+Nach dem Hinterlegen eines dauerhaften Release-Schlüssels werden Android-
+Release-APKs damit signiert. Damit Android sie als Updates akzeptiert, muss
+derselbe Schlüssel für alle zukünftigen Releases verwendet werden. Bereits
+installierte, mit dem bisherigen Debug-Schlüssel signierte APKs müssen einmalig
+deinstalliert werden.
+
+### Android-Updates vorbereiten
+
+1. Erzeuge auf einem vertrauenswürdigen Rechner einen dauerhaften Keystore.
+   Sichere ihn an einem privaten Ort und bewahre Passwort und Alias getrennt
+   auf. Verliere den Keystore nicht: Ohne ihn können zukünftige APKs nicht als
+   Update installiert werden.
+
+   ```sh
+   keytool -genkeypair -v \
+     -keystore "$HOME/dance_competition_music_player-release.jks" \
+     -storetype JKS \
+     -keyalg RSA \
+     -keysize 2048 \
+     -validity 10000 \
+     -alias dance-music-player
+   ```
+
+   `keytool` fragt die Passwörter interaktiv ab. Keystore und Passwörter
+   niemals ins Repository einchecken.
+2. Lege unter **GitHub → Settings → Secrets and variables → Actions** diese
+   Repository-Secrets an:
+   - `ANDROID_KEYSTORE_BASE64`: Base64-kodierter Inhalt der JKS-Datei
+   - `ANDROID_KEYSTORE_PASSWORD`: Keystore-Passwort
+   - `ANDROID_KEY_ALIAS`: `dance-music-player`
+   - `ANDROID_KEY_PASSWORD`: Passwort des Schlüssels
+
+   Unter Linux kannst du den Base64-Wert ohne Zeilenumbrüche erzeugen mit:
+
+   ```sh
+   base64 -w 0 "$HOME/dance_competition_music_player-release.jks"
+   ```
+3. Erstelle danach ein neues GitHub-Release. Der Workflow signiert die Android-
+   APKs mit diesem Keystore und bricht ab, wenn die Secrets fehlen. Künftige
+   Releases mit demselben Keystore können über die installierte Version
+   installiert werden.
 
 ### Ein Release erstellen
 
@@ -85,3 +123,12 @@ angehängt.
 - Ressourcen freigeben, wenn ein Widget entfernt wird
 - Native Plattform-APIs: Android Storage Access Framework und Linux-Ordnerdialog
 - Trennung von UI in `main.dart` und Dateisystemlogik in `music_library.dart`
+
+
+
+## TODOS
+
+* Installation: Universalpaket
+* Android-Keystore als GitHub Actions Secrets hinterlegen
+
+

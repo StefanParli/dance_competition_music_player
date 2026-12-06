@@ -184,7 +184,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Ansicht'), findsOneWidget);
-    expect(find.text('Schriftart'), findsOneWidget);
+    expect(find.text('Schrift'), findsOneWidget);
     expect(find.text('TSO-Informationen'), findsOneWidget);
     expect(find.text('Kompakt'), findsNothing);
     await tester.tap(find.text('TSO-Informationen'));
@@ -201,6 +201,47 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('enables and restores volume normalization', (
+    WidgetTester tester,
+  ) async {
+    tester.view.physicalSize = const Size(1024, 768);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(const DanceMusicApp());
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('settings-menu')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Wiedergabe'));
+    await tester.pumpAndSettle();
+
+    expect(
+      tester.widget<CheckboxMenuButton>(find.byType(CheckboxMenuButton)).value,
+      isFalse,
+    );
+    await tester.tap(find.text('Lautstärkeausgleich'));
+    await tester.pumpAndSettle();
+
+    var preferences = await SharedPreferences.getInstance();
+    expect(preferences.getBool('volumeNormalizationEnabled'), isTrue);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+    await tester.pumpWidget(const DanceMusicApp());
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('settings-menu')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Wiedergabe'));
+    await tester.pumpAndSettle();
+
+    expect(
+      tester.widget<CheckboxMenuButton>(find.byType(CheckboxMenuButton)).value,
+      isTrue,
+    );
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('selects and restores the system font', (
     WidgetTester tester,
   ) async {
@@ -213,6 +254,8 @@ void main() {
     await tester.pumpAndSettle();
 
     await tester.tap(find.byKey(const ValueKey('settings-menu')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Schrift'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Schriftart'));
     await tester.pumpAndSettle();
@@ -246,6 +289,54 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('selects and restores the application font scale', (
+    WidgetTester tester,
+  ) async {
+    tester.view.physicalSize = const Size(1024, 768);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(const DanceMusicApp());
+    await tester.pumpAndSettle();
+
+    final normalSize = Theme.of(tester.element(find.byType(MusicDashboard)))
+        .textTheme
+        .bodyMedium!
+        .fontSize;
+
+    await tester.tap(find.byKey(const ValueKey('settings-menu')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Schrift'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Schriftgröße'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Groß'));
+    await tester.pumpAndSettle();
+
+    var preferences = await SharedPreferences.getInstance();
+    expect(preferences.getString('appFontScale'), 'large');
+    final largeElement = tester.element(find.byType(MusicDashboard));
+    expect(
+      MediaQuery.textScalerOf(largeElement).scale(normalSize!),
+      greaterThan(normalSize),
+    );
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+    await tester.pumpWidget(const DanceMusicApp());
+    await tester.pumpAndSettle();
+
+    preferences = await SharedPreferences.getInstance();
+    expect(preferences.getString('appFontScale'), 'large');
+    final restoredElement = tester.element(find.byType(MusicDashboard));
+    expect(
+      MediaQuery.textScalerOf(restoredElement).scale(normalSize),
+      greaterThan(normalSize),
+    );
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('selects Lobster as the application font', (
     WidgetTester tester,
   ) async {
@@ -258,6 +349,8 @@ void main() {
     await tester.pumpAndSettle();
 
     await tester.tap(find.byKey(const ValueKey('settings-menu')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Schrift'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Schriftart'));
     await tester.pumpAndSettle();
@@ -390,18 +483,18 @@ void main() {
       expect(volumeBoostSlider.divisions, 6);
       expect(
         find.text(
-          'Anhebung: 0 % · Normalpegel: 100 % · '
-          'Timerpegel: 70 % (max. 100 %)',
+          'Anhebung: 30 % · Normalpegel: 100 % · '
+          'Timerpegel: 100 % (max. 100 %)',
         ),
         findsOneWidget,
       );
 
-      volumeBoostSlider.onChanged!(30);
+      volumeBoostSlider.onChanged!(0);
       await tester.pump();
       expect(
         find.text(
-          'Anhebung: 30 % · Normalpegel: 100 % · '
-          'Timerpegel: 100 % (max. 100 %)',
+          'Anhebung: 0 % · Normalpegel: 100 % · '
+          'Timerpegel: 70 % (max. 100 %)',
         ),
         findsOneWidget,
       );
@@ -410,8 +503,8 @@ void main() {
       await tester.pump();
       expect(
         find.text(
-          'Anhebung: 30 % · Normalpegel: 50 % · '
-          'Timerpegel: 65 % (max. 100 %)',
+          'Anhebung: 0 % · Normalpegel: 50 % · '
+          'Timerpegel: 35 % (max. 100 %)',
         ),
         findsOneWidget,
       );
@@ -476,17 +569,25 @@ void main() {
       '1:30',
     );
 
-    await tester.enterText(durationField, '4:15');
+    await tester.enterText(durationField, '0123');
     await tester.pumpAndSettle();
+    final editableDuration = find.descendant(
+      of: durationField,
+      matching: find.byType(EditableText),
+    );
+    expect(
+      tester.widget<EditableText>(editableDuration).controller.text,
+      '01:23',
+    );
     expect(
       tester
           .widget<Text>(find.byKey(const ValueKey('competition-timer-display')))
           .data,
-      '4:15',
+      '1:23',
     );
 
     final preferences = await SharedPreferences.getInstance();
-    expect(preferences.getString('customCompetitionDuration'), '4:15');
+    expect(preferences.getString('customCompetitionDuration'), '01:23');
 
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pumpWidget(const DanceMusicApp());
@@ -509,13 +610,13 @@ void main() {
     );
     expect(
       tester.widget<TextFormField>(restoredDurationField).initialValue,
-      '4:15',
+      '01:23',
     );
     expect(
       tester
           .widget<Text>(find.byKey(const ValueKey('competition-timer-display')))
           .data,
-      '4:15',
+      '1:23',
     );
     expect(tester.takeException(), isNull);
   });
@@ -602,7 +703,7 @@ void main() {
     expect(selectedMode, PlaybackMode.repeatCurrent);
   });
 
-  testWidgets('shows subfolders before tracks in each folder', (
+  testWidgets('indents folders and tracks by their hierarchy', (
     WidgetTester tester,
   ) async {
     final searchController = TextEditingController();
@@ -610,12 +711,17 @@ void main() {
     final folder = MusicFolder(
       name: 'Musik',
       relativePath: '',
-      tracks: [MusicTrack.local(File('/tmp/z-song.mp3'), 'z-song.mp3')],
+      tracks: [MusicTrack.local(File('/tmp/root-song.mp3'), 'root-song.mp3')],
       subfolders: [
         MusicFolder(
           name: 'Unterordner',
           relativePath: 'Unterordner',
-          tracks: [],
+          tracks: [
+            MusicTrack.local(
+              File('/tmp/Unterordner/child-song.mp3'),
+              'Unterordner/child-song.mp3',
+            ),
+          ],
           subfolders: [],
         ),
       ],
@@ -640,9 +746,17 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    final folderPosition = tester.getTopLeft(find.text('Unterordner')).dy;
-    final trackPosition = tester.getTopLeft(find.text('z-song.mp3')).dy;
-    expect(folderPosition, lessThan(trackPosition));
+    final rootFolderX = tester.getTopLeft(find.text('Musik')).dx;
+    final subfolderX = tester.getTopLeft(find.text('Unterordner')).dx;
+    expect(subfolderX, greaterThan(rootFolderX));
+
+    await tester.tap(find.text('Unterordner'));
+    await tester.pumpAndSettle();
+
+    final rootTrack = tester.getTopLeft(find.text('root-song.mp3'));
+    final nestedTrack = tester.getTopLeft(find.text('child-song.mp3'));
+    expect(nestedTrack.dx, greaterThan(rootTrack.dx));
+    expect(nestedTrack.dy, lessThan(rootTrack.dy));
   });
 
   testWidgets('searches track names and folder paths', (

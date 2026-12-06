@@ -114,7 +114,7 @@ jobs:
           set -o pipefail
           build_args=(
             apk
-            --release
+            --debug
             --split-per-abi
           )
           retry_delays=(30 60 120 240)
@@ -146,7 +146,7 @@ jobs:
           mkdir -p dist
           for abi in armeabi-v7a arm64-v8a x86_64; do
             cp \
-              "build/app/outputs/flutter-apk/app-${abi}-release.apk" \
+              "build/app/outputs/flutter-apk/app-${abi}-debug.apk" \
               "dist/dance_competition_music_player-${GITHUB_SHA::7}-android-${abi}.apk"
           done
 
