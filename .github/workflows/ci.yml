@@ -108,14 +108,13 @@ jobs:
       - name: Get dependencies
         run: flutter pub get
 
-      - name: Build split APKs
+      - name: Build universal APK
         shell: bash
         run: |
           set -o pipefail
           build_args=(
             apk
             --debug
-            --split-per-abi
           )
           retry_delays=(30 60 120 240)
           for attempt in 1 2 3 4 5; do
@@ -144,15 +143,13 @@ jobs:
           done
 
           mkdir -p dist
-          for abi in armeabi-v7a arm64-v8a x86_64; do
-            cp \
-              "build/app/outputs/flutter-apk/app-${abi}-debug.apk" \
-              "dist/dance_competition_music_player-${GITHUB_SHA::7}-android-${abi}.apk"
-          done
+          cp \
+            build/app/outputs/flutter-apk/app-debug.apk \
+            "dist/dance_competition_music_player-${GITHUB_SHA::7}-android-universal-debug.apk"
 
-      - name: Upload Android APKs
+      - name: Upload Android APK
         uses: actions/upload-artifact@v4
         with:
-          name: android-apks-${{ github.sha }}
+          name: android-universal-apk-${{ github.sha }}
           path: dist/*.apk
           if-no-files-found: error

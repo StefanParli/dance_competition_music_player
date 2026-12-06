@@ -4,18 +4,32 @@ Flutter-App zur Musiksteuerung bei Tanzwettbewerben.
 
 ## Aktueller Stand
 
-**MVP-03 – Musik abspielen**
+Die App unterstützt die Musikwiedergabe bei Tanztrainings und -wettbewerben.
 
-- Musikordner auswählen und unterstützte Dateien als Ordnerstruktur anzeigen
-- Audiodateien wiedergeben, pausieren und stoppen
-- Zum vorherigen oder nächsten Titel navigieren
-- Wiedergabemodus wählen: nächster Titel, einzelner Titel oder Titel wiederholen
-- Optionalen Lautstärkeausgleich bei der Wiedergabe aktivieren
-- Automatisches und manuelles Weiterschalten bleibt im Ordner-Unterbaum des Titels
-- Aktuelle Position und Titeldauer anzeigen
-- Android-Dateien bei Bedarf vor der Wiedergabe lokal bereitstellen
+### Musikbibliothek und Player
 
-Timer und automatischer Ablauf gehören zu späteren MVPs.
+- Musikordner auswählen und unterstützte Audiodateien samt Unterordnern
+  durchsuchen; die Ordnerstruktur bleibt in der Liste sichtbar.
+- Den zuletzt ausgewählten Ordner beim nächsten Start erneut einlesen.
+- Titel suchen, auswählen, abspielen, pausieren und stoppen sowie zum vorherigen
+  oder nächsten Titel wechseln und innerhalb eines Titels springen.
+- Wiedergabeoptionen: nächstes Lied, einzelnes Lied oder aktuelles Lied
+  wiederholen; Lautstärke und optionaler Lautstärkeausgleich.
+- BPM aus Dateiinformationen lesen oder, wenn möglich, aus dem Audiosignal
+  analysieren.
+
+### Ansichten und Einstellungen
+
+- **Player:** Musikbibliothek und Wiedergabesteuerung.
+- **Wettkampf:** Timer mit festen oder frei eingegebenen Laufzeiten, einstellbarem
+  Lautstärke-Boost und Fade-out. Freie Zeiten lassen sich als `MMSS` oder
+  `MM:SS` eingeben.
+- **Training:** Wiedergabetempo anpassen und auf Normaltempo zurücksetzen.
+- Helles oder dunkles Design, kompakte oder normale Darstellung sowie
+  Schriftart und Schriftgröße einstellen.
+- TSO-Tempo-Richtwerte für Standard- und Lateintänze anzeigen.
+
+Einstellungen wie Schrift, Design und Lautstärkeausgleich werden gespeichert.
 
 ## Starten
 
@@ -59,22 +73,27 @@ Veröffentlichte Builds findest du unter
 - **Linux x64:** Das `.tar.gz`-Archiv entpacken und
   `dance_competition_music_player/dance_competition_music_player` starten.
   GTK 3 und GStreamer müssen auf dem System installiert sein.
-- **Android:** Lade die APK passend zur Gerätearchitektur herunter. Für die
-  meisten aktuellen Geräte ist `android-arm64-v8a` die richtige Variante;
-  ältere 32-Bit-Geräte benötigen `android-armeabi-v7a`.
+- **Android:** Lade die universelle APK herunter. Sie unterstützt alle
+  enthaltenen Gerätearchitekturen (`armeabi-v7a`, `arm64-v8a` und `x86_64`),
+  ist aber größer als eine architekturspezifische APK.
 
-Nach dem Hinterlegen eines dauerhaften Release-Schlüssels werden Android-
-Release-APKs damit signiert. Damit Android sie als Updates akzeptiert, muss
-derselbe Schlüssel für alle zukünftigen Releases verwendet werden. Bereits
-installierte, mit dem bisherigen Debug-Schlüssel signierte APKs müssen einmalig
+Android-Release-APKs werden mit einem dauerhaften Release-Schlüssel signiert.
+Verwende für alle zukünftigen Releases denselben Schlüssel. Eine bisherige
+architekturspezifische Release-APK kann direkt durch die universelle APK
+aktualisiert werden, sofern beide mit diesem Schlüssel signiert sind. Bereits
+installierte, mit dem Debug-Schlüssel signierte APKs müssen einmalig
 deinstalliert werden.
 
-### Android-Updates vorbereiten
+### Android-Signierung einrichten
+
+Die folgenden Schritte sind für die erstmalige Einrichtung der Release-
+Signierung gedacht. Wenn die Secrets für dieses Repository bereits eingerichtet
+sind, erstelle keinen neuen Keystore: Ein Wechsel des Schlüssels verhindert
+Updates über bereits installierte, damit signierte APKs.
 
 1. Erzeuge auf einem vertrauenswürdigen Rechner einen dauerhaften Keystore.
-   Sichere ihn an einem privaten Ort und bewahre Passwort und Alias getrennt
-   auf. Verliere den Keystore nicht: Ohne ihn können zukünftige APKs nicht als
-   Update installiert werden.
+   Sichere ihn an einem privaten Ort und bewahre die Passwörter sicher auf.
+   Ohne den Keystore können zukünftige APKs nicht als Update installiert werden.
 
    ```sh
    keytool -genkeypair -v \
@@ -100,35 +119,18 @@ deinstalliert werden.
    ```sh
    base64 -w 0 "$HOME/dance_competition_music_player-release.jks"
    ```
-3. Erstelle danach ein neues GitHub-Release. Der Workflow signiert die Android-
-   APKs mit diesem Keystore und bricht ab, wenn die Secrets fehlen. Künftige
-   Releases mit demselben Keystore können über die installierte Version
-   installiert werden.
+3. Erstelle danach ein neues GitHub-Release. Der Workflow signiert die
+   universelle Android-APK mit diesem Keystore und bricht ab, wenn die Secrets
+   fehlen. Künftige Releases mit demselben Keystore können über die installierte
+   Version installiert werden.
 
 ### Ein Release erstellen
 
 Erstelle in GitHub unter **Releases** ein Release mit einem Tag im Format
 `vX.Y.Z` (zum Beispiel `v1.2.3`) und veröffentliche es. Dadurch startet die
 GitHub-Actions-Pipeline. Sie führt Analyse und Tests aus und erstellt danach
-das Linux-Bundle sowie Android-APKs für `armeabi-v7a`, `arm64-v8a` und `x86_64`.
-Nach erfolgreichem Build werden die Dateien automatisch an das Release
-angehängt.
-
-## Lerninhalte
-
-- `StatelessWidget`, `StatefulWidget` und `setState`
-- Responsive Layouts mit `LayoutBuilder`, `Row` und `Column`
-- `Future` und `async`/`await` für Ordnerauswahl und Dateisuche
-- Streams für Wiedergabestatus, Position und Dauer
-- Ressourcen freigeben, wenn ein Widget entfernt wird
-- Native Plattform-APIs: Android Storage Access Framework und Linux-Ordnerdialog
-- Trennung von UI in `main.dart` und Dateisystemlogik in `music_library.dart`
-
-
-
-## TODOS
-
-* Installation: Universalpaket
-* Android-Keystore als GitHub Actions Secrets hinterlegen
+das Linux-Bundle sowie eine universelle Android-APK für `armeabi-v7a`,
+`arm64-v8a` und `x86_64`. Nach erfolgreichem Build werden die Dateien
+automatisch an das Release angehängt.
 
 

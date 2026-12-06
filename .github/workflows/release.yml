@@ -144,7 +144,7 @@ jobs:
             | base64 --decode > android/app/release-keystore.jks
           chmod 600 android/app/release-keystore.jks
 
-      - name: Build split APKs
+      - name: Build universal APK
         env:
           RELEASE_VERSION: ${{ needs.test.outputs.version }}
           ANDROID_KEYSTORE_PATH: ${{ github.workspace }}/android/app/release-keystore.jks
@@ -154,12 +154,13 @@ jobs:
         shell: bash
         run: |
           set -o pipefail
+          # Keep the version code above the previous split APKs' highest ABI offset.
+          universal_build_number=$((GITHUB_RUN_NUMBER + 3000))
           build_args=(
             apk
             --release
-            --split-per-abi
             "--build-name=$RELEASE_VERSION"
-            "--build-number=$GITHUB_RUN_NUMBER"
+            "--build-number=$universal_build_number"
           )
           for attempt in 1 2 3; do
             log_file="$(mktemp)"
@@ -187,20 +188,18 @@ jobs:
           done
 
           mkdir -p dist
-          for abi in armeabi-v7a arm64-v8a x86_64; do
-            cp \
-              "build/app/outputs/flutter-apk/app-${abi}-release.apk" \
-              "dist/dance_competition_music_player-v${RELEASE_VERSION}-android-${abi}.apk"
-          done
+          cp \
+            build/app/outputs/flutter-apk/app-release.apk \
+            "dist/dance_competition_music_player-v${RELEASE_VERSION}-android-universal.apk"
 
       - name: Remove Android signing keystore
         if: always()
         run: rm -f android/app/release-keystore.jks
 
-      - name: Upload Android APKs
+      - name: Upload Android APK
         uses: actions/upload-artifact@v4
         with:
-          name: android-apks
+          name: android-apk
           path: dist/*.apk
           if-no-files-found: error
 
