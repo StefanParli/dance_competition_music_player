@@ -217,7 +217,9 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(
-      tester.widget<CheckboxMenuButton>(find.byType(CheckboxMenuButton)).value,
+      tester
+          .widget<CheckboxMenuButton>(find.byType(CheckboxMenuButton).first)
+          .value,
       isFalse,
     );
     await tester.tap(find.text('Lautstärkeausgleich'));
@@ -236,9 +238,53 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(
-      tester.widget<CheckboxMenuButton>(find.byType(CheckboxMenuButton)).value,
+      tester
+          .widget<CheckboxMenuButton>(find.byType(CheckboxMenuButton).first)
+          .value,
       isTrue,
     );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('enables and restores play-on-selection', (
+    WidgetTester tester,
+  ) async {
+    tester.view.physicalSize = const Size(1024, 768);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(const DanceMusicApp());
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('settings-menu')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Wiedergabe'));
+    await tester.pumpAndSettle();
+
+    var playOnSelection = tester.widget<CheckboxMenuButton>(
+      find.byType(CheckboxMenuButton).last,
+    );
+    expect(playOnSelection.value, isFalse);
+
+    await tester.tap(find.text('Titel beim Anklicken abspielen'));
+    await tester.pumpAndSettle();
+
+    var preferences = await SharedPreferences.getInstance();
+    expect(preferences.getBool('playTrackOnSelection'), isTrue);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+    await tester.pumpWidget(const DanceMusicApp());
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('settings-menu')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Wiedergabe'));
+    await tester.pumpAndSettle();
+
+    playOnSelection = tester.widget<CheckboxMenuButton>(
+      find.byType(CheckboxMenuButton).last,
+    );
+    expect(playOnSelection.value, isTrue);
     expect(tester.takeException(), isNull);
   });
 

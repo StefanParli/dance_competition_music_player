@@ -99,11 +99,13 @@ class _DanceMusicAppState extends State<DanceMusicApp> {
   static const _fontScaleKey = 'appFontScale';
   static const _themeModeKey = 'appThemeMode';
   static const _volumeNormalizationKey = 'volumeNormalizationEnabled';
+  static const _playTrackOnSelectionKey = 'playTrackOnSelection';
 
   AppFontChoice _fontChoice = AppFontChoice.sansSerif;
   AppFontScale _fontScale = AppFontScale.normal;
   ThemeMode _themeMode = ThemeMode.light;
   bool _volumeNormalizationEnabled = false;
+  bool _playTrackOnSelection = false;
 
   @override
   void initState() {
@@ -130,11 +132,14 @@ class _DanceMusicAppState extends State<DanceMusicApp> {
     );
     final volumeNormalizationEnabled =
         preferences.getBool(_volumeNormalizationKey) ?? false;
+    final playTrackOnSelection =
+        preferences.getBool(_playTrackOnSelectionKey) ?? false;
     if (!mounted ||
         (fontChoice == _fontChoice &&
             fontScale == _fontScale &&
             themeMode == _themeMode &&
-            volumeNormalizationEnabled == _volumeNormalizationEnabled)) {
+            volumeNormalizationEnabled == _volumeNormalizationEnabled &&
+            playTrackOnSelection == _playTrackOnSelection)) {
       return;
     }
 
@@ -143,6 +148,7 @@ class _DanceMusicAppState extends State<DanceMusicApp> {
       _fontScale = fontScale;
       _themeMode = themeMode;
       _volumeNormalizationEnabled = volumeNormalizationEnabled;
+      _playTrackOnSelection = playTrackOnSelection;
     });
   }
 
@@ -176,6 +182,14 @@ class _DanceMusicAppState extends State<DanceMusicApp> {
     });
     final preferences = await SharedPreferences.getInstance();
     return preferences.setBool(_volumeNormalizationKey, enabled);
+  }
+
+  Future<bool> _savePlayTrackOnSelection(bool enabled) async {
+    setState(() {
+      _playTrackOnSelection = enabled;
+    });
+    final preferences = await SharedPreferences.getInstance();
+    return preferences.setBool(_playTrackOnSelectionKey, enabled);
   }
 
   @override
@@ -220,6 +234,8 @@ class _DanceMusicAppState extends State<DanceMusicApp> {
         onThemeModeChanged: _saveThemeMode,
         volumeNormalizationEnabled: _volumeNormalizationEnabled,
         onVolumeNormalizationChanged: _saveVolumeNormalization,
+        playTrackOnSelection: _playTrackOnSelection,
+        onPlayTrackOnSelectionChanged: _savePlayTrackOnSelection,
       ),
     );
   }
@@ -235,6 +251,8 @@ class MusicDashboard extends StatefulWidget {
     required this.onThemeModeChanged,
     required this.volumeNormalizationEnabled,
     required this.onVolumeNormalizationChanged,
+    required this.playTrackOnSelection,
+    required this.onPlayTrackOnSelectionChanged,
     super.key,
   });
 
@@ -246,6 +264,8 @@ class MusicDashboard extends StatefulWidget {
   final Future<bool> Function(ThemeMode themeMode) onThemeModeChanged;
   final bool volumeNormalizationEnabled;
   final Future<bool> Function(bool enabled) onVolumeNormalizationChanged;
+  final bool playTrackOnSelection;
+  final Future<bool> Function(bool enabled) onPlayTrackOnSelectionChanged;
 
   @override
   State<MusicDashboard> createState() => _MusicDashboardState();
@@ -672,10 +692,54 @@ class _MusicDashboardState extends State<MusicDashboard> {
     if (_isPreparingTrack) {
       return;
     }
-    _selectTrack(track);
+    if (_playbackRate != 1 && _selectedTrack?.id != track.id) {
+      unawaited(_confirmNormalSpeedAndPlay(track));
+      return;
+    }
+
+    if (widget.playTrackOnSelection) {
+      unawaited(_playTrack(track));
+    } else {
+      _selectTrack(track);
+    }
     if (_scaffoldKey.currentState?.isDrawerOpen ?? false) {
       _scaffoldKey.currentState?.closeDrawer();
     }
+  }
+
+  Future<void> _confirmNormalSpeedAndPlay(MusicTrack track) async {
+    final shouldResetSpeed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Wiedergabegeschwindigkeit zurücksetzen?'),
+        content: Text(
+          'Die Geschwindigkeit ist auf ${_formatPlaybackRate(_playbackRate)} '
+          'eingestellt. Soll auf Normaltempo (1×) zurückgesetzt und der '
+          'ausgewählte Titel abgespielt werden?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Nicht Zurücksetzen'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Normaltempo & abspielen'),
+          ),
+        ],
+      ),
+    );
+    if (shouldResetSpeed == null || !mounted) {
+      return;
+    }
+
+    if (shouldResetSpeed) {
+      _setPlaybackRate(1);
+    }
+    if (_scaffoldKey.currentState?.isDrawerOpen ?? false) {
+      _scaffoldKey.currentState?.closeDrawer();
+    }
+    await _playTrack(track);
   }
 
   void _setSidebarPinned(bool isPinned) {
@@ -960,7 +1024,12 @@ class _MusicDashboardState extends State<MusicDashboard> {
           (queuedTrack) => queuedTrack.id == track.id,
         );
         if (currentIndex >= 0 && currentIndex < trackQueue.length - 1) {
-          await _playTrack(trackQueue[currentIndex + 1]);
+          final nextTrack = trackQueue[currentIndex + 1];
+          if (_playbackRate != 1) {
+            await _confirmNormalSpeedAndPlay(nextTrack);
+          } else {
+            await _playTrack(nextTrack);
+          }
         } else {
           await _stopPlayback();
         }
@@ -1568,10 +1637,18 @@ class _MusicDashboardState extends State<MusicDashboard> {
         SubmenuButton(
           menuChildren: [
             CheckboxMenuButton(
+              key: const ValueKey('volume-normalization-setting'),
               value: widget.volumeNormalizationEnabled,
               onChanged: (enabled) =>
                   unawaited(_selectVolumeNormalization(enabled ?? false)),
               child: const Text('Lautstärkeausgleich'),
+            ),
+            CheckboxMenuButton(
+              key: const ValueKey('play-track-on-selection-setting'),
+              value: widget.playTrackOnSelection,
+              onChanged: (enabled) =>
+                  unawaited(_selectPlayTrackOnSelection(enabled ?? false)),
+              child: const Text('Titel beim Anklicken abspielen'),
             ),
           ],
           child: const Text('Wiedergabe'),
@@ -1687,6 +1764,15 @@ class _MusicDashboardState extends State<MusicDashboard> {
     if (track != null && preparedTrack != null) {
       await _loadLoudnessGain(track, preparedTrack.path, enabled: enabled);
       await _applyPlaybackVolume(_currentPlaybackVolume);
+    }
+  }
+
+  Future<void> _selectPlayTrackOnSelection(bool enabled) async {
+    final saved = await widget.onPlayTrackOnSelectionChanged(enabled);
+    if (!saved && mounted) {
+      _showPlayerMessage(
+        'Die Wiedergabeoption konnte nicht gespeichert werden.',
+      );
     }
   }
 
@@ -2191,23 +2277,35 @@ class PlaylistPanel extends StatelessWidget {
               key: ValueKey('playlist-search-result-${track.id}'),
               dense: dense,
               selected: track.id == selectedTrack?.id,
+              selectedTileColor: theme.colorScheme.primaryContainer,
+              selectedColor: theme.colorScheme.onPrimaryContainer,
               leading: Icon(
                 track.id == selectedTrack?.id
                     ? Icons.equalizer_rounded
                     : Icons.music_note_rounded,
                 color: track.id == selectedTrack?.id
-                    ? theme.colorScheme.primary
+                    ? theme.colorScheme.onPrimaryContainer
                     : theme.colorScheme.onSurfaceVariant,
               ),
               title: Text(
                 track.fileName,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: track.id == selectedTrack?.id
+                      ? theme.colorScheme.onPrimaryContainer
+                      : null,
+                ),
               ),
               subtitle: Text(
                 _folderPathForTrack(track),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: track.id == selectedTrack?.id
+                      ? theme.colorScheme.onPrimaryContainer
+                      : null,
+                ),
               ),
               onTap: () => onTrackSelected(track),
               onLongPress: () => onTrackLongPressed(track),
@@ -2286,19 +2384,26 @@ class _FolderTreeNode extends StatelessWidget {
           ListTile(
             dense: dense,
             selected: track.id == selectedTrack?.id,
+            selectedTileColor: theme.colorScheme.primaryContainer,
+            selectedColor: theme.colorScheme.onPrimaryContainer,
             contentPadding: EdgeInsets.only(left: 24 + depth * 24, right: 12),
             leading: Icon(
               track.id == selectedTrack?.id
                   ? Icons.equalizer_rounded
                   : Icons.music_note_rounded,
               color: track.id == selectedTrack?.id
-                  ? theme.colorScheme.primary
+                  ? theme.colorScheme.onPrimaryContainer
                   : theme.colorScheme.onSurfaceVariant,
             ),
             title: Text(
               track.fileName,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: track.id == selectedTrack?.id
+                    ? theme.colorScheme.onPrimaryContainer
+                    : null,
+              ),
             ),
             onTap: () => onTrackSelected(track),
             onLongPress: () => onTrackLongPressed(track),
