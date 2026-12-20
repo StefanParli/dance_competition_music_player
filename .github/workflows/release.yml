@@ -192,15 +192,32 @@ jobs:
             build/app/outputs/flutter-apk/app-release.apk \
             "dist/dance_competition_music_player-v${RELEASE_VERSION}-android-universal.apk"
 
+      - name: Build Play Store App Bundle
+        env:
+          RELEASE_VERSION: ${{ needs.test.outputs.version }}
+          ANDROID_KEYSTORE_PATH: ${{ github.workspace }}/android/app/release-keystore.jks
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          bundle_build_number=$((GITHUB_RUN_NUMBER + 3000))
+          flutter build appbundle \
+            --release \
+            "--build-name=$RELEASE_VERSION" \
+            "--build-number=$bundle_build_number"
+          cp \
+            build/app/outputs/bundle/release/app-release.aab \
+            "dist/dance_competition_music_player-v${RELEASE_VERSION}-android.aab"
+
       - name: Remove Android signing keystore
         if: always()
         run: rm -f android/app/release-keystore.jks
 
-      - name: Upload Android APK
+      - name: Upload Android builds
         uses: actions/upload-artifact@v4
         with:
-          name: android-apk
-          path: dist/*.apk
+          name: android-builds
+          path: dist/*
           if-no-files-found: error
 
   publish:
